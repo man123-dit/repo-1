@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  {% if done %}
+    <h1 class="ok">Registration complete</h1>
+    <p>Thank you, {{ citizen.name }}. You are now registered on e-Seba. Please check WhatsApp for the next step.</p>
+  {% else %}
+    <h1>Register on e-Seba</h1>
+    <p class="muted">Simulated two-step registration for {{ citizen.name }} ({{ service_name }}).</p>
+    <form method="post">
+      <label>Step 1 – Mobile number</label>
+      <input type="text" name="mobile" value="{{ masked }}" readonly>
+      <label>Step 2 – Aadhaar number (dummy, any 12 digits)</label>
+      <input type="text" name="aadhaar" pattern="[0-9]{12}" placeholder="123412341234" required>
+      <button type="submit">Complete registration</button>
+    </form>
+  {% endif %}
+</div>
+{% endblock %}

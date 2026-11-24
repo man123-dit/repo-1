@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  {% if done %}
+    <h1 class="ok">Documents received</h1>
+    <p>Thank you, {{ citizen.name }}. Your eligibility has been checked again. Please check WhatsApp.</p>
+  {% elif not missing %}
+    <h1 class="ok">No documents pending</h1>
+    <p>All required documents for the {{ service_name }} are on record.</p>
+  {% else %}
+    <h1>Update documents</h1>
+    <p class="muted">{{ citizen.name }} · {{ service_name }}. Upload the missing documents below (any file works in the PoC).</p>
+    <form method="post" enctype="multipart/form-data">
+      {% for d in missing %}
+        <label>{{ labels.get(d, d) }}</label>
+        <input type="file" name="{{ d }}" required>
+      {% endfor %}
+      <button type="submit">Submit documents</button>
+    </form>
+  {% endif %}
+</div>
+{% endblock %}

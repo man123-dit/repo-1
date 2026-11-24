@@ -1,0 +1,17 @@
+{
+  "_comment": "Illustrative eligibility rules. Substantive conditions only; documents come from service_documents and registration from eseba_registrations. Confirm actual rules with the department.",
+  "PRC": {
+    "all": [
+      {"field": "age", "op": "between", "value": [16, 18], "message": "Aged 16 to 18 (admission season)"},
+      {"field": "years_of_residence", "op": ">=", "value": 15, "message": "Resident in Manipur for 15 years or more"},
+      {"field": "has_valid_prc", "op": "==", "value": false, "message": "No PRC already issued"}
+    ]
+  },
+  "INC": {
+    "all": [
+      {"field": "relation", "op": "==", "value": "head", "message": "Head of family"},
+      {"field": "family_income", "op": ">", "value": 0, "message": "Family income on record"},
+      {"field": "has_valid_income_cert", "op": "==", "value": false, "message": "No valid income certificate"}
+    ]
+  }
+}

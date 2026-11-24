@@ -1,0 +1,115 @@
+"""Admin page for the demo: run eligibility, notify citizens, see messages, reset data.
+Open /admin and enter the API_KEY from the environment once (kept in the browser session)."""
+from functools import wraps
+
+from flask import (Blueprint, current_app, redirect, render_template, request, session, url_for)
+
+from ..bot.messaging import send
+from ..bot.state_machine import start_journey
+from ..extensions import db
+from ..models import Citizen, ConversationState, EligibilityResult, MessageLog
+from ..rules import engine
+from ..seed import seed
+
+bp = Blueprint("dashboard", __name__)
+
+
+def login_required(fn):
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        if not session.get("admin"):
+            return redirect(url_for("dashboard.login", next=request.path))
+        return fn(*args, **kwargs)
+    return wrapper
+
+
+@bp.route("/login", methods=["GET", "POST"])
+def login():
+    error = None
+    if request.method == "POST":
+        if request.form.get("key") == current_app.config["API_KEY"]:
+            session["admin"] = True
+            return redirect(request.args.get("next") or url_for("dashboard.admin"))
+        error = "Wrong key"
+    return render_template("login.html", title="Login", error=error)
+
+
+def _latest_run():
+    last = EligibilityResult.query.filter_by(trigger="scheduled").order_by(EligibilityResult.id.desc()).first()
+    return last.run_id if last else None
+
+
+@bp.get("/admin")
+@login_required
+def admin():
+    run_id = _latest_run()
+    counts = {}
+    if run_id:
+        for r in EligibilityResult.query.filter_by(run_id=run_id):
+            counts.setdefault(r.service_code, {}).setdefault(r.outcome, 0)
+            counts[r.service_code][r.outcome] += 1
+
+    demo = []
+    for c in Citizen.query.filter(Citizen.whatsapp_no.isnot(None)).order_by(Citizen.citizen_id):
+        res = {s: engine.latest_result(c.citizen_id, s) for s in ("PRC", "INC")}
+        st = db.session.get(ConversationState, c.whatsapp_no)
+        demo.append({"c": c, "prc": res["PRC"].outcome if res["PRC"] else "-",
+                     "inc": res["INC"].outcome if res["INC"] else "-",
+                     "state": st.state if st else "-"})
+
+    msgs = []
+    for m in MessageLog.query.filter(MessageLog.event_type != "status").order_by(MessageLog.id.desc()).limit(25):
+        p = m.payload or {}
+        if m.direction == "out":
+            req = p.get("request", {})
+            text = req.get("text") or req.get("body") or req.get("caption") or req.get("name")
+            err = (p.get("response") or {}).get("error")
+            if err:
+                text = f"ERROR {err.get('code')}: {err.get('message')}"
+        else:
+            text = (p.get("text") or {}).get("body") or \
+                   ((p.get("interactive") or {}).get("button_reply") or {}).get("title") or m.event_type
+        msgs.append({"at": m.created_at.strftime("%H:%M:%S"), "dir": m.direction, "wa": m.whatsapp_no,
+                     "type": m.event_type, "text": (text or "")[:160]})
+
+    return render_template("admin.html", title="Admin", counts=counts, demo=demo, msgs=msgs,
+                           channel=current_app.config["CHANNEL"], run_id=run_id,
+                           flash=request.args.get("msg"))
+
+
+@bp.post("/admin/run")
+@login_required
+def admin_run():
+    r = engine.run(["PRC", "INC"])
+    return redirect(url_for("dashboard.admin", msg=f"Eligibility run {r['run_id']} completed"))
+
+
+@bp.post("/admin/notify/<citizen_id>")
+@login_required
+def admin_notify(citizen_id):
+    c = db.session.get(Citizen, citizen_id)
+    run_id = _latest_run()
+    if not run_id:
+        return redirect(url_for("dashboard.admin", msg="Run eligibility first"))
+    sent = []
+    for r in EligibilityResult.query.filter_by(run_id=run_id, citizen_id=citizen_id):
+        res = start_journey(c, r.service_code, r.outcome, r.missing_docs)
+        sent.append(f"{r.service_code}: {res['status']}")
+    return redirect(url_for("dashboard.admin", msg=f"{c.name} – " + ", ".join(sent)))
+
+
+@bp.post("/admin/test")
+@login_required
+def admin_test():
+    to = request.form.get("to", "").strip().replace("+", "").replace(" ", "")
+    res = send(to, "template", name="hello_world", language="en_US")
+    err = res.get("error")
+    msg = f"hello_world sent to {to}" if not err else f"Meta error {err.get('code')}: {err.get('message')}"
+    return redirect(url_for("dashboard.admin", msg=msg))
+
+
+@bp.post("/admin/reset")
+@login_required
+def admin_reset():
+    seed()
+    return redirect(url_for("dashboard.admin", msg="Demo data reset"))

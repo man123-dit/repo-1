@@ -1,0 +1,33 @@
+"""Settings read from the .env file."""
+import os
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+
+class Config:
+    CHANNEL = os.getenv("CHANNEL", "console").lower()
+
+    _db_url = os.getenv("DATABASE_URL", "sqlite:///poc.db")
+    if _db_url.startswith(("postgres://", "postgresql://")):
+        # Render gives postgresql://...; SQLAlchemy needs the driver name (psycopg 3)
+        _db_url = "postgresql+psycopg://" + _db_url.split("://", 1)[1]
+    SQLALCHEMY_DATABASE_URI = _db_url
+    SQLALCHEMY_ENGINE_OPTIONS = {"pool_pre_ping": True}
+    SQLALCHEMY_TRACK_MODIFICATIONS = False
+
+    META_APP_SECRET = os.getenv("META_APP_SECRET", "")
+    META_ACCESS_TOKEN = os.getenv("META_ACCESS_TOKEN", "")
+    META_PHONE_NUMBER_ID = os.getenv("META_PHONE_NUMBER_ID", "")
+    META_WABA_ID = os.getenv("META_WABA_ID", "")
+    META_VERIFY_TOKEN = os.getenv("META_VERIFY_TOKEN", "")
+    GRAPH_API_VERSION = os.getenv("GRAPH_API_VERSION", "v23.0")
+
+    VERIFY_SIGNATURE = os.getenv("VERIFY_SIGNATURE", "true").lower() == "true"
+    API_KEY = os.getenv("API_KEY", "dev-key")
+    SECRET_KEY = os.getenv("SECRET_KEY", "change-me-" + os.getenv("API_KEY", "dev-key"))   # admin login session
+
+    # Public address of this app: http://localhost:5000 locally, the ngrok / VS Code URL with Meta
+    PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "http://localhost:5000").rstrip("/")
+    CERT_DIR = os.getenv("CERT_DIR", "certificates")

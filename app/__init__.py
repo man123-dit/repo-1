@@ -1,0 +1,40 @@
+"""Flask app factory."""
+import logging
+
+from flask import Flask
+
+from .config import Config
+from .extensions import db
+
+
+def create_app(config_class=Config):
+    app = Flask(__name__)
+    app.config.from_object(config_class)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+
+    db.init_app(app)
+
+    from . import models  # noqa: F401  (registers the tables)
+    from .api.health import bp as health_bp
+    from .api.webhook import bp as webhook_bp
+    from .api.admin import bp as admin_bp
+    from .api.eligibility import bp as eligibility_bp
+    from .api.portal import bp as portal_bp
+    from .api.dashboard import bp as dashboard_bp
+
+    app.register_blueprint(health_bp)
+    app.register_blueprint(webhook_bp)
+    app.register_blueprint(admin_bp)
+    app.register_blueprint(eligibility_bp)
+    app.register_blueprint(portal_bp)
+    app.register_blueprint(dashboard_bp)
+
+    @app.get("/")
+    def index():
+        from flask import redirect
+        return redirect("/admin")
+
+    with app.app_context():
+        db.create_all()
+
+    return app

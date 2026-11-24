@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  {% if cert %}
+    <h1 class="ok">Certificate verified</h1>
+    <table>
+      <tr><th>Certificate</th><td>{{ service_name }}</td></tr>
+      <tr><th>Certificate No.</th><td>{{ cert.certificate_no }}</td></tr>
+      <tr><th>Issued to</th><td>{{ citizen.name }}</td></tr>
+      <tr><th>Date of issue</th><td>{{ cert.issued_at.strftime('%d-%m-%Y') }}</td></tr>
+      <tr><th>Status</th><td class="ok">Valid (PoC specimen)</td></tr>
+    </table>
+  {% else %}
+    <h1 class="bad">Certificate not found</h1>
+    <p>This QR code does not match any certificate issued in the PoC.</p>
+  {% endif %}
+</div>
+{% endblock %}

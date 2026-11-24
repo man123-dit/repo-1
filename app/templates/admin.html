@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block content %}
+{% if flash %}<div class="card"><span class="ok">{{ flash }}</span></div>{% endif %}
+
+<div class="card">
+  <h1>Proactive service delivery – admin</h1>
+  <p class="muted">Channel: <b>{{ channel }}</b> · Latest run: {{ run_id or "none yet" }}</p>
+  <form method="post" action="{{ url_for('dashboard.admin_run') }}" style="display:inline">
+    <button type="submit">1. Run eligibility</button></form>
+  <a href="{{ url_for('portal.officer') }}"><button type="button" style="background:#53565A">Officer page</button></a>
+  <a href="{{ url_for('dashboard.admin') }}"><button type="button" style="background:#53565A">Refresh</button></a>
+</div>
+
+{% if counts %}
+<div class="card">
+  <h2>Outcomes (latest run)</h2>
+  <table>
+    <tr><th>Service</th><th>Eligible</th><th>Not registered</th><th>Document missing</th><th>Not eligible</th></tr>
+    {% for svc, c in counts.items() %}
+    <tr><td>{{ svc }}</td><td>{{ c.get('eligible', 0) }}</td><td>{{ c.get('not_registered', 0) }}</td>
+        <td>{{ c.get('document_missing', 0) }}</td><td>{{ c.get('not_eligible', 0) }}</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>2. Demo citizens (with WhatsApp numbers)</h2>
+  <table>
+    <tr><th>Citizen</th><th>WhatsApp</th><th>PRC</th><th>Income</th><th>Bot state</th><th></th></tr>
+    {% for d in demo %}
+    <tr>
+      <td>{{ d.c.name }}<br><span class="muted">{{ d.c.citizen_id }}</span></td>
+      <td>{{ d.c.whatsapp_no }}</td>
+      <td>{{ d.prc }}</td><td>{{ d.inc }}</td><td>{{ d.state }}</td>
+      <td><form method="post" action="{{ url_for('dashboard.admin_notify', citizen_id=d.c.citizen_id) }}">
+            <button type="submit" style="margin:0">Notify</button></form></td>
+    </tr>
+    {% endfor %}
+  </table>
+  <p class="muted">With Meta, ask each demo phone to send "Hi" to the test number first (opens the 24-hour window).</p>
+</div>
+
+<div class="card">
+  <h2>Recent messages</h2>
+  <table>
+    <tr><th>Time (UTC)</th><th></th><th>Number</th><th>Type</th><th>Text</th></tr>
+    {% for m in msgs %}
+    <tr><td>{{ m.at }}</td><td>{{ "→" if m.dir == "out" else "←" }}</td><td>{{ m.wa }}</td>
+        <td>{{ m.type }}</td><td {% if m.text.startswith('ERROR') %}class="bad"{% endif %}>{{ m.text }}</td></tr>
+    {% endfor %}
+  </table>
+</div>
+
+<div class="card">
+  <h2>Tools</h2>
+  <form method="post" action="{{ url_for('dashboard.admin_test') }}">
+    <label>Send the hello_world template to a number (checks the Meta token)</label>
+    <input type="text" name="to" placeholder="919XXXXXXXXX" required>
+    <button type="submit">Send test</button>
+  </form>
+  <form method="post" action="{{ url_for('dashboard.admin_reset') }}">
+    <button type="submit" style="background:#c62828">Reset demo data</button>
+    <span class="muted">Deletes all transactions and re-creates the dummy citizens.</span>
+  </form>
+</div>
+{% endblock %}

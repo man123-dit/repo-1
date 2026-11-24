@@ -1,0 +1,98 @@
+# Bot configuration (layer 4). Change wording, buttons and settings here; no code change needed.
+# Placeholders in {curly braces} are filled at send time.
+# Button titles: max 20 characters, max 3 buttons per message.
+
+settings:
+  otp_ttl_minutes: 5
+  otp_max_attempts: 3
+  reminder_days: 7
+  max_reminders: 2
+
+services:
+  PRC:
+    name: Permanent Resident Certificate (PRC)
+    declaration: >-
+      Self-declaration: I declare that a Permanent Resident Certificate has not been issued to
+      {name} from anywhere in India, and I consent to the use of the information in my family
+      record to obtain it.
+  INC:
+    name: Income Certificate
+    declaration: >-
+      Self-declaration: I declare that the income details in my family record are correct, and
+      I consent to their use to obtain an Income Certificate for {name}.
+
+journeys:
+  # Journey 1: eligible and registered
+  eligible:
+    notice:
+      text: >-
+        Dear {name}, based on the information in your family record, you are eligible for the
+        {service_name}. Would you like to proceed?
+      buttons:
+        - {id: J1_YES, title: "Yes"}
+        - {id: J1_NO, title: "No"}
+    declaration:
+      buttons:
+        - {id: J1_AGREE, title: "I Agree"}
+        - {id: J1_DISAGREE, title: "I Disagree"}
+    otp_sent: >-
+      To confirm your consent, an OTP has been sent to your registered mobile number {masked_mobile}.
+      Please reply with the 6-digit OTP. It is valid for {otp_ttl} minutes.
+    otp_message: "Your e-Seba consent OTP is {otp}. Do not share it with anyone."
+    otp_invalid: "The OTP is incorrect. Please try again. Attempts left: {left}."
+    otp_expired: "The OTP has expired. Reply RESEND to receive a new OTP."
+    otp_locked: "Too many incorrect attempts. Your request has been closed. Reply HI to start again."
+    income_confirm:
+      text: "Annual family income on record: Rs {income}. Please confirm or update it."
+      buttons:
+        - {id: J1_INC_CONFIRM, title: "Confirm"}
+        - {id: J1_INC_UPDATE, title: "Update"}
+    income_ask: "Please reply with your correct annual family income in rupees (numbers only)."
+    income_invalid: "Please reply with numbers only, for example 180000."
+    verified: >-
+      Your consent has been recorded successfully. Reference number: {reference_no}.
+    prc_next: "Your {service_name} is being generated and will be sent to you here shortly."
+    certificate: >-
+      Dear {name}, your {service_name} ({certificate_no}) has been issued. Scan the QR code on the
+      certificate to verify it.
+    still_missing: >-
+      Thank you. The following documents are still missing for the {service_name}: {missing_docs}.
+      Submit them here: {link}
+    inc_next: >-
+      Your application {application_no} has been sent to the officer for verification. You will
+      receive the certificate here once it is approved.
+    registered: "Thank you for registering on e-Seba Manipur, {name}."
+    documents_received: "Thank you, {name}. Your documents have been received and your eligibility has been checked again."
+    declined: "Thank you. We have recorded that you do not wish to proceed. Reply HI at any time to start again."
+
+  # Journey 2: eligible but not registered on e-Seba
+  not_registered:
+    notice: >-
+      Dear {name}, you are eligible for the {service_name}, but you are not yet registered on
+      e-Seba Manipur. Please register in two simple steps using this link: {link}
+      You will receive the next steps here as soon as you register.
+
+  # Journey 3: potentially eligible, documents missing
+  document_missing:
+    notice: >-
+      Dear {name}, you can become eligible for the {service_name}. The following documents are
+      missing from your record: {missing_docs}. Please submit them using this link: {link}
+      We will check your eligibility again as soon as they are updated.
+    reminder: >-
+      Reminder: the following documents are still missing for the {service_name}: {missing_docs}.
+      Submit them here: {link}
+
+common:
+  menu:
+    text: "Welcome {name} to e-Seba Citizen Services. How can we help?"
+    buttons:
+      - {id: MENU_ELIGIBILITY, title: "Check eligibility"}
+      - {id: MENU_STATUS, title: "Track application"}
+      - {id: MENU_HELP, title: "Help"}
+  help: "Reply HI for the menu, STATUS to track your application, or STOP to opt out of proactive messages."
+  not_linked: "This number is not linked to a citizen record in the PoC data."
+  nothing_eligible: "Dear {name}, we did not find any service you are currently eligible for."
+  no_applications: "You have no applications in progress."
+  status: "Application {application_no} for the {service_name}: {status}."
+  opted_out: "You will not receive further proactive messages. Reply HI to start again."
+  unexpected: "Sorry, I did not understand that. Please use the buttons above, or reply HI for the menu."

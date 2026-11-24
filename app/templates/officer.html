@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h1>Officer – applications pending approval</h1>
+  {% if message %}<p class="ok">{{ message }}</p>{% endif %}
+  {% if apps %}
+  <table>
+    <tr><th>Application</th><th>Citizen</th><th>Service</th><th>Income on record</th><th>Declared income</th><th></th></tr>
+    {% for a in apps %}
+    <tr>
+      <td>{{ a.application_no }}</td>
+      <td>{{ a.name }}</td>
+      <td>{{ a.service }}</td>
+      <td>Rs {{ "{:,}".format(a.income) }}</td>
+      <td>{% if a.declared %}Rs {{ "{:,}".format(a.declared) }}{% else %}<span class="muted">confirmed</span>{% endif %}</td>
+      <td><form method="post" action="{{ url_for('portal.officer_approve', application_no=a.application_no) }}">
+            <button type="submit" style="margin:0">Approve</button></form></td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+    <p class="muted">No applications are waiting for approval.</p>
+  {% endif %}
+</div>
+{% endblock %}
