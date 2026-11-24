@@ -135,3 +135,45 @@ def admin_register_number():
         err = data.get("error", {})
         msg = f"Register failed – Meta error {err.get('code')}: {err.get('message')}"
     return redirect(url_for("dashboard.admin", msg=msg))
+
+
+def _graph(method: str, path: str, **kwargs) -> dict:
+    import requests
+    cfg = current_app.config
+    url = f"https://graph.facebook.com/{cfg['GRAPH_API_VERSION']}/{path}"
+    try:
+        r = requests.request(method, url, headers={"Authorization": f"Bearer {cfg['META_ACCESS_TOKEN']}"},
+                             timeout=20, **kwargs)
+        return r.json() if r.content else {"status_code": r.status_code}
+    except Exception as e:  # network errors shown on the page
+        return {"error": {"message": str(e)}}
+
+
+@bp.get("/admin/diagnose")
+@login_required
+def admin_diagnose():
+    """Checks Meta from the server: phone number status, webhook subscription, recent delivery statuses."""
+    cfg = current_app.config
+    checks = {
+        "phone_number": _graph("GET", cfg["META_PHONE_NUMBER_ID"], params={
+            "fields": "display_phone_number,verified_name,code_verification_status,name_status,"
+                      "quality_rating,platform_type,status"}),
+        "subscribed_apps (must list your app)": _graph("GET", f"{cfg['META_WABA_ID']}/subscribed_apps"),
+    }
+    statuses = []
+    for m in MessageLog.query.filter_by(event_type="status").order_by(MessageLog.id.desc()).limit(10):
+        p = m.payload or {}
+        statuses.append({"at": m.created_at.strftime("%H:%M:%S"), "to": m.whatsapp_no, "status": p.get("status"),
+                         "errors": p.get("errors")})
+    inbound = MessageLog.query.filter(MessageLog.direction == "in", MessageLog.event_type != "status").count()
+    return render_template("diagnose.html", title="Diagnose", checks=checks, statuses=statuses, inbound=inbound,
+                           flash=request.args.get("msg"))
+
+
+@bp.post("/admin/subscribe-app")
+@login_required
+def admin_subscribe_app():
+    """Subscribes this app to the WhatsApp Business Account so Meta sends its webhooks here."""
+    data = _graph("POST", f"{current_app.config['META_WABA_ID']}/subscribed_apps")
+    msg = "App subscribed to the WhatsApp account" if data.get("success") else f"Subscribe failed: {data.get('error')}"
+    return redirect(url_for("dashboard.admin_diagnose", msg=msg))
