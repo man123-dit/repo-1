@@ -1,0 +1,3 @@
+# Extra packages for the Render server (Linux). Not needed on your laptop.
+gunicorn==23.0.0
+psycopg[binary]>=3.2
