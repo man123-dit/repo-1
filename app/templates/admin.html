@@ -59,6 +59,11 @@
     <input type="text" name="to" placeholder="919XXXXXXXXX" required>
     <button type="submit">Send test</button>
   </form>
+  <form method="post" action="{{ url_for('dashboard.admin_register_number') }}">
+    <label>Register the WhatsApp business number on Cloud API (only if Meta returns error 133010)</label>
+    <input type="text" name="pin" placeholder="Choose a 6-digit PIN, e.g. 482915" pattern="[0-9]{6}" required>
+    <button type="submit">Register number</button>
+  </form>
   <form method="post" action="{{ url_for('dashboard.admin_reset') }}">
     <button type="submit" style="background:#c62828">Reset demo data</button>
     <span class="muted">Deletes all transactions and re-creates the dummy citizens.</span>
