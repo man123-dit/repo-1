@@ -113,3 +113,25 @@ def admin_test():
 def admin_reset():
     seed()
     return redirect(url_for("dashboard.admin", msg="Demo data reset"))
+
+
+@bp.post("/admin/register-number")
+@login_required
+def admin_register_number():
+    """One-time Cloud API registration of the business (test) number: fixes Meta error 133010.
+    The 6-digit PIN becomes the number's two-step verification PIN; note it down."""
+    import requests
+    cfg = current_app.config
+    pin = request.form.get("pin", "").strip()
+    if not (pin.isdigit() and len(pin) == 6):
+        return redirect(url_for("dashboard.admin", msg="PIN must be exactly 6 digits"))
+    url = f"https://graph.facebook.com/{cfg['GRAPH_API_VERSION']}/{cfg['META_PHONE_NUMBER_ID']}/register"
+    r = requests.post(url, json={"messaging_product": "whatsapp", "pin": pin},
+                      headers={"Authorization": f"Bearer {cfg['META_ACCESS_TOKEN']}"}, timeout=20)
+    data = r.json() if r.content else {}
+    if data.get("success"):
+        msg = "Phone number registered on Cloud API. Now use Send test."
+    else:
+        err = data.get("error", {})
+        msg = f"Register failed – Meta error {err.get('code')}: {err.get('message')}"
+    return redirect(url_for("dashboard.admin", msg=msg))
