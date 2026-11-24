@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block content %}
+{% if flash %}<div class="card"><span class="ok">{{ flash }}</span></div>{% endif %}
+<div class="card">
+  <h1>Meta diagnostics</h1>
+  <p class="muted">Checked from the server. Inbound messages received so far: <b>{{ inbound }}</b>
+    (0 means nothing has reached the webhook).</p>
+  {% for name, data in checks.items() %}
+    <h2>{{ name }}</h2>
+    <pre style="white-space:pre-wrap;background:#f6f6f6;padding:10px;border-radius:6px;font-size:13px">{{ data | tojson(indent=2) }}</pre>
+  {% endfor %}
+  <form method="post" action="{{ url_for('dashboard.admin_subscribe_app') }}">
+    <button type="submit">Subscribe app to WhatsApp account</button>
+    <span class="muted">Use if "subscribed_apps" is empty or the phone's messages never arrive.</span>
+  </form>
+</div>
+<div class="card">
+  <h2>Recent delivery statuses from Meta (webhook)</h2>
+  {% if statuses %}
+  <table>
+    <tr><th>Time (UTC)</th><th>To</th><th>Status</th><th>Errors</th></tr>
+    {% for s in statuses %}
+    <tr><td>{{ s.at }}</td><td>{{ s.to }}</td><td>{{ s.status }}</td>
+        <td class="{{ 'bad' if s.errors else '' }}">{{ s.errors | tojson if s.errors else '' }}</td></tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="muted">No statuses received yet.</p>{% endif %}
+  <p><a href="{{ url_for('dashboard.admin') }}">Back to admin</a></p>
+</div>
+{% endblock %}
