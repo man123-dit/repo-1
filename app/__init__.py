@@ -22,6 +22,7 @@ def create_app(config_class=Config):
     from .api.eligibility import bp as eligibility_bp
     from .api.portal import bp as portal_bp
     from .api.dashboard import bp as dashboard_bp
+    from .api.simulator import bp as simulator_bp
 
     app.register_blueprint(health_bp)
     app.register_blueprint(webhook_bp)
@@ -30,6 +31,7 @@ def create_app(config_class=Config):
     app.register_blueprint(eligibility_bp)
     app.register_blueprint(portal_bp)
     app.register_blueprint(dashboard_bp)
+    app.register_blueprint(simulator_bp)
 
     @app.get("/")
     def index():
