@@ -17,6 +17,7 @@ def create_app(config_class=Config):
     from . import models  # noqa: F401  (registers the tables)
     from .api.health import bp as health_bp
     from .api.webhook import bp as webhook_bp
+    from .api.webhook_twilio import bp as webhook_twilio_bp
     from .api.admin import bp as admin_bp
     from .api.eligibility import bp as eligibility_bp
     from .api.portal import bp as portal_bp
@@ -24,6 +25,7 @@ def create_app(config_class=Config):
 
     app.register_blueprint(health_bp)
     app.register_blueprint(webhook_bp)
+    app.register_blueprint(webhook_twilio_bp)
     app.register_blueprint(admin_bp)
     app.register_blueprint(eligibility_bp)
     app.register_blueprint(portal_bp)
