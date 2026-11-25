@@ -34,6 +34,20 @@ def login():
     return render_template("login.html", title="Login", error=error)
 
 
+def inbound_text(p: dict) -> str:
+    """Text of an incoming message, whichever channel logged it."""
+    if p.get("source") == "simulator":
+        return p.get("text", "")
+    if "Body" in p:                                            # Twilio
+        return p.get("Body", "")
+    if p.get("text"):                                          # Meta text
+        return p["text"].get("body", "")
+    reply = (p.get("interactive") or {}).get("button_reply") or (p.get("interactive") or {}).get("list_reply")
+    if reply:
+        return reply.get("title", "")
+    return (p.get("button") or {}).get("text", "")
+
+
 def _latest_run():
     last = EligibilityResult.query.filter_by(trigger="scheduled").order_by(EligibilityResult.id.desc()).first()
     return last.run_id if last else None
@@ -67,8 +81,7 @@ def admin():
             if err:
                 text = f"ERROR {err.get('code')}: {err.get('message')}"
         else:
-            text = (p.get("text") or {}).get("body") or \
-                   ((p.get("interactive") or {}).get("button_reply") or {}).get("title") or m.event_type
+            text = inbound_text(p) or m.event_type
         msgs.append({"at": m.created_at.strftime("%H:%M:%S"), "dir": m.direction, "wa": m.whatsapp_no,
                      "type": m.event_type, "text": (text or "")[:160]})
 
