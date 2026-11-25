@@ -123,7 +123,8 @@
 <script>
 const sel = document.getElementById("citizen"), chat = document.getElementById("chat");
 const statusBox = document.getElementById("status"), typing = document.getElementById("typing");
-let lastId = 0, wa = sel.value, busy = false;
+let lastId = 0, wa = sel.value, polling = false;
+const seen = new Set();
 
 function esc(s) {
   return (s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -144,8 +145,10 @@ function render(m) {
   let html = "";
   if (m.kind === "document" && m.link) {
     const name = m.filename || "certificate.pdf";
-    html += `<a class="doc" href="${esc(m.link)}" target="_blank"><span class="ic">PDF</span>` +
-            `<span><div class="fn">${esc(name)}</div><div class="fm">PDF · tap to open</div></span></a>`;
+    const dl = m.link + (m.link.includes("?") ? "&" : "?") + "download=1";
+    html += `<div class="doc"><span class="ic">PDF</span><span><div class="fn">${esc(name)}</div>` +
+            `<div class="fm"><a href="${esc(m.link)}" target="_blank">Open</a> · ` +
+            `<a href="${esc(dl)}" download="${esc(name)}">Download</a></div></span></div>`;
   }
   html += fmt(m.text) + `<span class="time">${m.at}</span>`;
   b.innerHTML = html;
@@ -168,21 +171,26 @@ function render(m) {
 }
 
 async function poll() {
+  if (polling) return;                       // one request at a time, so nothing is shown twice
+  polling = true;
+  const forWa = wa;
   try {
-    const res = await fetch(`/simulator/messages?wa=${encodeURIComponent(wa)}&after=${lastId}`);
-    if (res.redirected || !res.ok) return;
+    const res = await fetch(`/simulator/messages?wa=${encodeURIComponent(forWa)}&after=${lastId}`);
+    if (res.redirected || !res.ok || forWa !== wa) return;
     const msgs = await res.json();
-    if (msgs.length) {
+    const fresh = msgs.filter(m => !seen.has(m.id));
+    if (fresh.length) {
       const empty = chat.querySelector(".empty"); if (empty) empty.remove();
-      msgs.forEach(m => { render(m); lastId = Math.max(lastId, m.id); });
+      fresh.forEach(m => { seen.add(m.id); render(m); lastId = Math.max(lastId, m.id); });
       typing.textContent = "";
       scrollDown();
     }
   } catch (e) { /* keep polling */ }
+  finally { polling = false; }
 }
 
 function resetChat() {
-  lastId = 0; chat.innerHTML = '<div class="day"><span>Today</span></div>' +
+  lastId = 0; seen.clear(); chat.innerHTML = '<div class="day"><span>Today</span></div>' +
     '<div class="empty">No messages yet. Send the proactive notice from the left, or type "Hi".</div>';
   const o = sel.selectedOptions[0];
   document.getElementById("scenario").textContent = "Scenario: " + (o ? o.dataset.scenario : "");
