@@ -104,7 +104,7 @@ def admin_test():
     to = request.form.get("to", "").strip().replace("+", "").replace(" ", "")
     res = send(to, "template", name="hello_world", language="en_US")
     err = res.get("error")
-    msg = f"hello_world sent to {to}" if not err else f"Meta error {err.get('code')}: {err.get('message')}"
+    msg = f"Test message sent to {to}" if not err else f"{current_app.config['CHANNEL'].title()} error {err.get('code')}: {err.get('message')}"
     return redirect(url_for("dashboard.admin", msg=msg))
 
 
