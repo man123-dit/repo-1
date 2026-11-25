@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>e-Seba WhatsApp – Demo Simulator</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", Helvetica, Arial, sans-serif; background: #d1d7db; color: #111b21; }
+  .wrap { display: flex; gap: 28px; justify-content: center; align-items: flex-start; padding: 24px 16px; flex-wrap: wrap; }
+
+  /* ---------- demo controls ---------- */
+  .panel { width: 340px; background: #fff; border-radius: 12px; padding: 20px; box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+  .panel h1 { font-size: 18px; margin: 0 0 4px; }
+  .panel .sub { color: #667781; font-size: 13px; margin-bottom: 16px; }
+  .panel label { font-size: 13px; font-weight: 600; display: block; margin: 14px 0 6px; }
+  .panel select { width: 100%; padding: 9px; border: 1px solid #ccd; border-radius: 8px; font-size: 14px; }
+  .scenario { font-size: 13px; color: #667781; margin-top: 6px; }
+  .btn { display: block; width: 100%; margin-top: 12px; padding: 11px; border: 0; border-radius: 8px; font-size: 14px;
+         font-weight: 600; cursor: pointer; background: #008069; color: #fff; }
+  .btn.secondary { background: #f0f2f5; color: #111b21; }
+  .btn:disabled { opacity: .6; cursor: wait; }
+  .status { margin-top: 12px; font-size: 13px; background: #f0f2f5; border-radius: 8px; padding: 10px; min-height: 40px; }
+  .links { margin-top: 16px; font-size: 13px; }
+  .links a { color: #027eb5; text-decoration: none; margin-right: 14px; }
+  .steps { margin: 16px 0 0; padding-left: 18px; font-size: 13px; color: #3b4a54; line-height: 1.5; }
+  .note { margin-top: 14px; font-size: 12px; color: #667781; border-top: 1px solid #e9edef; padding-top: 10px; }
+
+  /* ---------- phone ---------- */
+  .phone { width: 390px; height: 780px; background: #111; border-radius: 36px; padding: 12px; box-shadow: 0 8px 30px rgba(0,0,0,.35); }
+  .screen { width: 100%; height: 100%; border-radius: 26px; overflow: hidden; display: flex; flex-direction: column; background: #efeae2; }
+  .top { background: #008069; color: #fff; padding: 12px 14px; display: flex; align-items: center; gap: 10px; }
+  .avatar { width: 38px; height: 38px; border-radius: 50%; background: #fff; color: #008069; display: flex; align-items: center;
+            justify-content: center; font-weight: 700; font-size: 14px; flex: none; }
+  .top .name { font-weight: 600; font-size: 16px; }
+  .top .meta { font-size: 12px; opacity: .85; }
+  .banner { background: #fff3c4; color: #54420a; font-size: 11.5px; text-align: center; padding: 5px 8px; }
+  .chat { flex: 1; overflow-y: auto; padding: 12px 10px 6px;
+          background-color: #efeae2;
+          background-image: radial-gradient(rgba(0,0,0,.035) 1px, transparent 1px); background-size: 14px 14px; }
+  .day { text-align: center; margin: 4px 0 10px; }
+  .day span { background: #fff; color: #54656f; font-size: 12px; padding: 4px 10px; border-radius: 8px; box-shadow: 0 1px .5px rgba(0,0,0,.13); }
+  .row { display: flex; margin: 3px 0; }
+  .row.in { justify-content: flex-start; } .row.out { justify-content: flex-end; }
+  .bubble { max-width: 82%; padding: 6px 9px 18px; border-radius: 8px; font-size: 14.2px; line-height: 1.38; position: relative;
+            box-shadow: 0 1px .5px rgba(0,0,0,.13); word-wrap: break-word; white-space: normal; }
+  .in .bubble { background: #fff; border-top-left-radius: 0; }
+  .out .bubble { background: #d9fdd3; border-top-right-radius: 0; }
+  .bubble a { color: #027eb5; word-break: break-all; }
+  .time { position: absolute; right: 8px; bottom: 3px; font-size: 11px; color: #667781; }
+  .out .time::after { content: " ✓✓"; color: #53bdeb; }
+  .btnwrap { max-width: 82%; display: flex; flex-direction: column; gap: 3px; margin: 2px 0 6px; }
+  .qr { background: #fff; color: #027eb5; border: 0; border-radius: 8px; padding: 9px; font-size: 14px; cursor: pointer;
+        box-shadow: 0 1px .5px rgba(0,0,0,.13); font-family: inherit; }
+  .qr:hover { background: #f5f6f6; }
+  .doc { display: flex; align-items: center; gap: 10px; background: #f5f6f6; border-radius: 6px; padding: 10px; margin-bottom: 6px;
+         text-decoration: none; color: #111b21; }
+  .doc .ic { width: 34px; height: 40px; background: #e54b4b; color: #fff; border-radius: 4px; font-size: 10px; font-weight: 700;
+             display: flex; align-items: flex-end; justify-content: center; padding-bottom: 4px; flex: none; }
+  .doc .fn { font-size: 13.5px; font-weight: 600; word-break: break-all; }
+  .doc .fm { font-size: 12px; color: #667781; }
+  .typing { font-size: 12px; color: #667781; padding: 0 14px 6px; height: 18px; }
+  .bar { display: flex; gap: 8px; padding: 8px; background: #f0f2f5; }
+  .bar input { flex: 1; border: 0; border-radius: 22px; padding: 11px 16px; font-size: 15px; outline: none; }
+  .send { width: 44px; height: 44px; border-radius: 50%; border: 0; background: #008069; color: #fff; font-size: 18px; cursor: pointer; flex: none; }
+  .empty { text-align: center; color: #667781; font-size: 13px; margin-top: 40%; padding: 0 30px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="panel">
+    <h1>Proactive Service Delivery – Demo</h1>
+    <div class="sub">e-Seba Manipur · WhatsApp channel simulator</div>
+
+    <label for="citizen">Demo citizen</label>
+    <select id="citizen">
+      {% for c in citizens %}
+      <option value="{{ c.wa }}" data-id="{{ c.id }}" data-scenario="{{ c.scenario }}">{{ c.name }} ({{ c.id }})</option>
+      {% endfor %}
+    </select>
+    <div class="scenario" id="scenario"></div>
+
+    <button class="btn" id="notify">Government: check eligibility and send proactive notice</button>
+    <button class="btn secondary" id="clear">Clear this chat</button>
+    <div class="status" id="status">Select a citizen, then send the proactive notice, or type "Hi" in the chat as the citizen.</div>
+
+    <ol class="steps">
+      <li>Click the green button: the rule engine evaluates the citizen and the notice arrives in the chat.</li>
+      <li>Reply as the citizen by tapping the buttons; the OTP arrives in the chat.</li>
+      <li>For the Income Certificate, approve the application on the Officer page; the certificate then arrives in the chat.</li>
+    </ol>
+
+    <div class="links">
+      <a href="/admin" target="_blank">Admin dashboard</a>
+      <a href="/officer" target="_blank">Officer approvals</a>
+    </div>
+    <div class="note">Simulation of the WhatsApp channel for the proof of concept. The same bot, rules and journeys run on the
+      WhatsApp Business Platform once a verified business account is connected. Channel setting: <b>{{ channel }}</b>.</div>
+  </div>
+
+  <div class="phone">
+    <div class="screen">
+      <div class="top">
+        <div class="avatar">eS</div>
+        <div>
+          <div class="name">e-Seba Manipur</div>
+          <div class="meta" id="meta">Citizen services</div>
+        </div>
+      </div>
+      <div class="banner">Demo simulation of WhatsApp · synthetic data</div>
+      <div class="chat" id="chat"></div>
+      <div class="typing" id="typing"></div>
+      <form class="bar" id="form" autocomplete="off">
+        <input id="msg" placeholder="Type a message">
+        <button class="send" type="submit" title="Send">➤</button>
+      </form>
+    </div>
+  </div>
+
+</div>
+
+<script>
+const sel = document.getElementById("citizen"), chat = document.getElementById("chat");
+const statusBox = document.getElementById("status"), typing = document.getElementById("typing");
+let lastId = 0, wa = sel.value, busy = false;
+
+function esc(s) {
+  return (s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+function fmt(s) {
+  let h = esc(s);
+  h = h.replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank">$1</a>');
+  h = h.replace(/\*([^*\n]+)\*/g, "<b>$1</b>");
+  return h.replace(/\n/g, "<br>");
+}
+function scrollDown() { chat.scrollTop = chat.scrollHeight; }
+
+function render(m) {
+  const row = document.createElement("div");
+  row.className = "row " + (m.dir === "out" ? "in" : "out");      // bot = left, citizen = right
+  const b = document.createElement("div");
+  b.className = "bubble";
+  let html = "";
+  if (m.kind === "document" && m.link) {
+    const name = m.filename || "certificate.pdf";
+    html += `<a class="doc" href="${esc(m.link)}" target="_blank"><span class="ic">PDF</span>` +
+            `<span><div class="fn">${esc(name)}</div><div class="fm">PDF · tap to open</div></span></a>`;
+  }
+  html += fmt(m.text) + `<span class="time">${m.at}</span>`;
+  b.innerHTML = html;
+  row.appendChild(b);
+  chat.appendChild(row);
+  if (m.dir === "out" && m.buttons && m.buttons.length) {
+    const r2 = document.createElement("div");
+    r2.className = "row in";
+    const w = document.createElement("div");
+    w.className = "btnwrap";
+    m.buttons.forEach(btn => {
+      const q = document.createElement("button");
+      q.className = "qr"; q.textContent = btn.title;
+      q.onclick = () => reply(btn.title, btn.id);
+      w.appendChild(q);
+    });
+    r2.appendChild(w);
+    chat.appendChild(r2);
+  }
+}
+
+async function poll() {
+  try {
+    const res = await fetch(`/simulator/messages?wa=${encodeURIComponent(wa)}&after=${lastId}`);
+    if (res.redirected || !res.ok) return;
+    const msgs = await res.json();
+    if (msgs.length) {
+      const empty = chat.querySelector(".empty"); if (empty) empty.remove();
+      msgs.forEach(m => { render(m); lastId = Math.max(lastId, m.id); });
+      typing.textContent = "";
+      scrollDown();
+    }
+  } catch (e) { /* keep polling */ }
+}
+
+function resetChat() {
+  lastId = 0; chat.innerHTML = '<div class="day"><span>Today</span></div>' +
+    '<div class="empty">No messages yet. Send the proactive notice from the left, or type "Hi".</div>';
+  const o = sel.selectedOptions[0];
+  document.getElementById("scenario").textContent = "Scenario: " + (o ? o.dataset.scenario : "");
+  document.getElementById("meta").textContent = "Chat with " + (o ? o.textContent : "");
+  poll();
+}
+
+async function reply(text, buttonId) {
+  if (!text && !buttonId) return;
+  typing.textContent = "e-Seba is typing…";
+  await fetch("/simulator/send", {method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({wa, text, button_id: buttonId || null})});
+  poll();
+}
+
+document.getElementById("form").onsubmit = e => {
+  e.preventDefault();
+  const inp = document.getElementById("msg"), t = inp.value.trim();
+  if (t) { inp.value = ""; reply(t, null); }
+};
+
+document.getElementById("notify").onclick = async ev => {
+  const o = sel.selectedOptions[0]; ev.target.disabled = true;
+  statusBox.textContent = "Running eligibility rules…";
+  try {
+    const res = await fetch("/simulator/notify", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({citizen_id: o.dataset.id})});
+    const d = await res.json();
+    statusBox.textContent = d.msg || "Done";
+  } catch (e) { statusBox.textContent = "Could not reach the server."; }
+  ev.target.disabled = false; poll();
+};
+
+document.getElementById("clear").onclick = async () => {
+  await fetch("/simulator/clear", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({wa})});
+  statusBox.textContent = "Chat cleared."; resetChat();
+};
+
+sel.onchange = () => { wa = sel.value; resetChat(); };
+resetChat();
+setInterval(poll, 1500);
+</script>
+</body>
+</html>
