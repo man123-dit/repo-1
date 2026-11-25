@@ -107,7 +107,11 @@ def seed():
         db.session.get(Family, fam_id).head_citizen_id = head_id
 
     # Five demo citizens, one per scenario, linked to real demo phones
-    numbers = (os.getenv("DEMO_NUMBERS") or DEMO_DEFAULT).split(",")
+    # DEMO_NUMBERS may list fewer than five numbers: the rest fall back to the defaults,
+    # so all five demo citizens always exist (the simulator needs no real phone)
+    given = [n.strip() for n in (os.getenv("DEMO_NUMBERS") or "").split(",")]
+    default = DEMO_DEFAULT.split(",")
+    numbers = [given[i] if i < len(given) and given[i] else default[i] for i in range(len(default))]
     year = date.today().year
     demo = [
         # (id, name, gender, age, residence_since, registered, missing_docs, income, scenario)
