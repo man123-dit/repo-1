@@ -22,16 +22,29 @@ log = logging.getLogger("webhook-twilio")
 EMPTY_TWIML = '<?xml version="1.0" encoding="UTF-8"?><Response></Response>'
 
 
+def _candidate_urls() -> list[str]:
+    """URLs Twilio may have signed: the public base URL, and the request URL seen as https."""
+    path = request.full_path.rstrip("?")
+    base = current_app.config["PUBLIC_BASE_URL"]
+    host = request.headers.get("X-Forwarded-Host") or request.host
+    urls = [base + path, f"https://{host}{path}", request.url.replace("http://", "https://", 1)]
+    return list(dict.fromkeys(urls + [u.rstrip("/") + "/" for u in urls]))
+
+
 def _valid_signature() -> bool:
     """X-Twilio-Signature = Base64(HMAC-SHA1(auth token, full URL + sorted POST params))."""
-    if not current_app.config["VERIFY_SIGNATURE"]:
+    if not current_app.config["TWILIO_VERIFY_SIGNATURE"]:
         return True
     token = current_app.config["TWILIO_AUTH_TOKEN"].encode()
-    # Render terminates HTTPS, so rebuild the public URL Twilio actually called
-    url = current_app.config["PUBLIC_BASE_URL"] + request.full_path.rstrip("?")
-    data = url + "".join(f"{k}{v}" for k, v in sorted(request.form.items(multi=True)))
-    expected = base64.b64encode(hmac.new(token, data.encode(), hashlib.sha1).digest()).decode()
-    return bool(token) and hmac.compare_digest(expected, request.headers.get("X-Twilio-Signature", ""))
+    received = request.headers.get("X-Twilio-Signature", "")
+    params = "".join(f"{k}{v}" for k, v in sorted(request.form.items(multi=True)))
+    for url in _candidate_urls():
+        expected = base64.b64encode(hmac.new(token, (url + params).encode(), hashlib.sha1).digest()).decode()
+        if token and hmac.compare_digest(expected, received):
+            return True
+    log.warning("Twilio signature mismatch. Tried URLs: %s. Check TWILIO_AUTH_TOKEN and the webhook URL "
+                "saved in Twilio.", _candidate_urls())
+    return False
 
 
 def _number(address: str) -> str:
