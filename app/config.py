@@ -24,10 +24,15 @@ class Config:
     META_VERIFY_TOKEN = os.getenv("META_VERIFY_TOKEN", "")
     GRAPH_API_VERSION = os.getenv("GRAPH_API_VERSION", "v23.0")
 
+    # Twilio WhatsApp (CHANNEL=twilio)
+    TWILIO_ACCOUNT_SID = os.getenv("TWILIO_ACCOUNT_SID", "").strip()
+    TWILIO_AUTH_TOKEN = os.getenv("TWILIO_AUTH_TOKEN", "").strip()
+    TWILIO_WHATSAPP_FROM = os.getenv("TWILIO_WHATSAPP_FROM", "+17372212163").strip()
+
     VERIFY_SIGNATURE = os.getenv("VERIFY_SIGNATURE", "true").lower() == "true"
     API_KEY = os.getenv("API_KEY", "dev-key")
     SECRET_KEY = os.getenv("SECRET_KEY", "change-me-" + os.getenv("API_KEY", "dev-key"))   # admin login session
 
-    # Public address of this app: http://localhost:5000 locally, the ngrok / VS Code URL with Meta
+    # Public address of this app: http://localhost:5000 locally, the Render URL in the cloud
     PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "http://localhost:5000").rstrip("/")
     CERT_DIR = os.getenv("CERT_DIR", "certificates")
