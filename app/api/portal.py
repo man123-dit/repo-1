@@ -119,7 +119,9 @@ def files(token):
     cert = Certificate.query.filter_by(file_token=token).first()
     if cert is None or not cert.pdf_data:
         abort(404)
+    # ?download=1 saves the file; without it the PDF opens in the browser
     return send_file(io.BytesIO(cert.pdf_data), mimetype="application/pdf",
+                     as_attachment=request.args.get("download") == "1",
                      download_name=f"{cert.certificate_no.replace('/', '_')}.pdf")
 
 
