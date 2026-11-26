@@ -1,12 +1,14 @@
-"""Synthetic PoC data: ~50 citizens in 15 families across Manipur districts, plus five demo
-citizens (one per scenario) linked to the WhatsApp numbers in DEMO_NUMBERS.
+"""Synthetic PoC data: about 1,000 residents in the e-Seba schema tables (see eseba_seed.py), plus
+five demo citizens (one per scenario) linked to the WhatsApp numbers in DEMO_NUMBERS.
 Used by scripts/seed_dummy_data.py, scripts/init_db.py and the admin page's Reset button."""
 import json
 import os
 import random
 from datetime import date, datetime
 
+from . import eseba_seed
 from .extensions import db
+from .ingestion import eseba_sync
 from .models import (Citizen, CitizenDocument, EligibilityRule, EsebaRegistration, ExistingCertificate,
                      Family, Service, ServiceDocument, SourceRegistry)
 
@@ -62,84 +64,34 @@ def seed():
             if not svc.startswith("_"):
                 db.session.add(EligibilityRule(service_code=svc, rule_json=rule))
 
+    now_ = datetime.utcnow()
     db.session.add_all([
-        SourceRegistry(source_id="golden_record", service_code="ALL", source_name="Golden Record",
-                       source_type="golden", last_loaded_at=datetime.utcnow()),
-        SourceRegistry(source_id="eseba_registry", service_code="ALL", source_name="e-Seba registrations",
-                       source_type="registry", last_loaded_at=datetime.utcnow()),
-        SourceRegistry(source_id="land_records", service_code="PRC", source_name="Land records",
-                       source_type="service", last_loaded_at=datetime.utcnow()),
-        SourceRegistry(source_id="income_records", service_code="INC", source_name="Income records",
-                       source_type="service", last_loaded_at=datetime.utcnow()),
-        SourceRegistry(source_id="document_status", service_code="ALL", source_name="Document status",
-                       source_type="document", last_loaded_at=datetime.utcnow()),
+        SourceRegistry(source_id="es_citizen", service_code="ALL", source_name="e-Seba citizen and household",
+                       source_type="registry", last_loaded_at=now_),
+        SourceRegistry(source_id="gr_residence", service_code="PRC", source_name="Golden Record (residence)",
+                       source_type="golden", last_loaded_at=now_),
+        SourceRegistry(source_id="es_income_detail", service_code="INC", source_name="e-Seba income_detail",
+                       source_type="service", last_loaded_at=now_),
+        SourceRegistry(source_id="es_attachment", service_code="ALL", source_name="e-Seba attachment",
+                       source_type="document", last_loaded_at=now_),
+        SourceRegistry(source_id="es_certificate_issued", service_code="ALL", source_name="e-Seba certificate_issued",
+                       source_type="service", last_loaded_at=now_),
     ])
+    db.session.commit()
 
-    # Random background population: 15 families, 3 to 4 members each
-    cid = 1
-    for f in range(1, 16):
-        fam_id = f"FAM{f:04d}"
-        surname = random.choice(SURNAMES)
-        district = random.choice(DISTRICTS)
-        db.session.add(Family(family_id=fam_id, address=f"Ward {random.randint(1, 20)}, {district}",
-                              district=district))
-        db.session.flush()
-        income = random.choice([90000, 150000, 240000, 360000, 600000])
-        since = random.choice([1985, 1995, 2005, 2012, 2020])
-        members = [("head", "M", random.randint(38, 60)), ("spouse", "F", random.randint(35, 55))]
-        members += [(random.choice(["son", "daughter"]), None, random.randint(8, 24))
-                    for _ in range(random.randint(1, 2))]
-        head_id = f"CIT{cid:05d}"
-        for rel, g, age in members:
-            g = g or ("M" if rel == "son" else "F")
-            c_id = f"CIT{cid:05d}"
-            cid += 1
-            db.session.add(Citizen(citizen_id=c_id, family_id=fam_id, name=full_name(surname, g),
-                                   dob=date(date.today().year - age, random.randint(1, 12), random.randint(1, 28)),
-                                   gender=g, relation=rel, whatsapp_no=None, residence_since=since,
-                                   annual_income=income if rel == "head" else 0,
-                                   occupation=random.choice(OCCUPATIONS) if rel in ("head", "spouse") else "Student"))
-            db.session.flush()
-            if random.random() < 0.7:
-                db.session.add(EsebaRegistration(citizen_id=c_id, eseba_user_id=f"ESB{cid:06d}"))
-            add_docs(c_id, missing=random.choice([(), (), (), ("jamabandi_patta",), ("income_proof",)]))
-        db.session.flush()
-        db.session.get(Family, fam_id).head_citizen_id = head_id
-
-    # Five demo citizens, one per scenario, linked to real demo phones
-    # DEMO_NUMBERS may list fewer than five numbers: the rest fall back to the defaults,
-    # so all five demo citizens always exist (the simulator needs no real phone)
+    # About 1,000 synthetic residents in the e-Seba schema tables, plus DEMO1 to DEMO5
     given = [n.strip() for n in (os.getenv("DEMO_NUMBERS") or "").split(",")]
     default = DEMO_DEFAULT.split(",")
     numbers = [given[i] if i < len(given) and given[i] else default[i] for i in range(len(default))]
-    year = date.today().year
-    demo = [
-        # (id, name, gender, age, residence_since, registered, missing_docs, income, scenario)
-        ("DEMO1", "Laishram Thoibi Devi", "F", 17, 1998, True, (), 0, "PRC eligible and registered"),
-        ("DEMO2", "Ningthoujam Rajen Singh", "M", 45, 1990, True, (), 180000, "Income eligible and registered"),
-        ("DEMO3", "Thokchom Linthoi Devi", "F", 17, 2001, False, (), 0, "Eligible, not registered on e-Seba"),
-        ("DEMO4", "Haobam Naoba Singh", "M", 17, 1995, True, ("jamabandi_patta",), 0, "Document missing"),
-        ("DEMO5", "Oinam Bijoy Singh", "M", 17, 2021, True, (), 0, "Not eligible (residence too recent)"),
-    ]
-    db.session.add(Family(family_id="FAMDEMO", head_citizen_id="DEMO2", address="Ward 5, Imphal West",
-                          district="Imphal West"))
-    db.session.flush()
-    for (c_id, name, g, age, since, registered, missing, income, scenario), num in zip(demo, numbers):
-        db.session.add(Citizen(citizen_id=c_id, family_id="FAMDEMO", name=name,
-                               dob=date(year - age, 6, 15), gender=g,
-                               relation="head" if c_id == "DEMO2" else ("son" if g == "M" else "daughter"),
-                               whatsapp_no=num.strip(), residence_since=since, annual_income=income,
-                               occupation="Shopkeeper" if income else "Student"))
-        db.session.flush()
-        if registered:
-            db.session.add(EsebaRegistration(citizen_id=c_id, eseba_user_id=f"ESB-{c_id}"))
-        add_docs(c_id, missing=missing)
-        print(f"{c_id}  {num.strip():<15} {scenario}")
+    subs = eseba_seed.build_masters()
+    made = eseba_seed.build_population(subs, numbers)
+    print(f"e-Seba source tables: {made}")
 
-    # One expired income certificate to show the 'expired' path later
-    db.session.add(ExistingCertificate(citizen_id="DEMO2", service_code="INC", certificate_no="INC-2024-0042",
-                                       issued_at=date(year - 2, 4, 1), valid_till=date(year - 1, 3, 31)))
-    db.session.commit()
+    # Data ingestion: build the working citizen view from the source tables
+    loaded = eseba_sync.sync({f"DEMO{i + 1}": n for i, n in enumerate(numbers)})
+    for i, n in enumerate(numbers):
+        print(f"DEMO{i + 1}  {n}")
+    print(f"Ingested: {loaded}")
     print(f"\nSeeded {Citizen.query.count()} citizens in {Family.query.count()} families.")
 
 
