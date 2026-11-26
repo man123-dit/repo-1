@@ -145,9 +145,12 @@ function render(m) {
   let html = "";
   if (m.kind === "document" && m.link) {
     const name = m.filename || "certificate.pdf";
-    const dl = m.link + (m.link.includes("?") ? "&" : "?") + "download=1";
+    // Always open the file from this server, even if PUBLIC_BASE_URL is wrong
+    const i = m.link.indexOf("/files/");
+    const link = i >= 0 ? window.location.origin + m.link.slice(i) : m.link;
+    const dl = link + (link.includes("?") ? "&" : "?") + "download=1";
     html += `<div class="doc"><span class="ic">PDF</span><span><div class="fn">${esc(name)}</div>` +
-            `<div class="fm"><a href="${esc(m.link)}" target="_blank">Open</a> · ` +
+            `<div class="fm"><a href="${esc(link)}" target="_blank">Open</a> · ` +
             `<a href="${esc(dl)}" download="${esc(name)}">Download</a></div></span></div>`;
   }
   html += fmt(m.text) + `<span class="time">${m.at}</span>`;
