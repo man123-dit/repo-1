@@ -5,6 +5,7 @@ from datetime import datetime
 from .. import bot_config as cfg
 from ..bot.messaging import send
 from ..extensions import db
+from ..ingestion import eseba_sync
 from ..models import Citizen, CitizenDocument, EsebaRegistration
 from ..rules import engine
 from ..rules.engine import DOC_LABELS
@@ -33,6 +34,7 @@ def registration_completed(citizen_id: str, service_code: str) -> dict:
     if not db.session.get(EsebaRegistration, citizen_id):
         db.session.add(EsebaRegistration(citizen_id=citizen_id, eseba_user_id=f"ESB-{citizen_id}"))
         db.session.commit()
+    eseba_sync.mark_registered(citizen_id)          # keep the e-Seba citizen table current
     if c.whatsapp_no:
         send(c.whatsapp_no, "text", text=cfg.text("journeys.eligible.registered", name=c.name))
     return _reevaluate_and_notify(c, service_code, "registration_completed")
@@ -47,6 +49,7 @@ def document_updated(citizen_id: str, service_code: str, doc_types: list[str]) -
             db.session.add(doc)
         doc.status, doc.updated_at = "available", datetime.utcnow()
     db.session.commit()
+    eseba_sync.add_documents(citizen_id, doc_types)  # keep the e-Seba attachment table current
     if c.whatsapp_no:
         send(c.whatsapp_no, "text", text=cfg.text("journeys.eligible.documents_received", name=c.name))
     return _reevaluate_and_notify(c, service_code, "document_updated")
