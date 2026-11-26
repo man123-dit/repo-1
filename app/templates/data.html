@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Data – e-Seba proactive service delivery</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: Arial, Helvetica, sans-serif; background: #f4f5f7; margin: 0; color: #1d1d1d; font-size: 14px; }
+  header { background: #26890D; color: #fff; padding: 12px 22px; display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+  header b { font-size: 16px; } header small { opacity: .85; }
+  header nav { margin-left: auto; display: flex; gap: 14px; }
+  header nav a { color: #fff; text-decoration: none; opacity: .9; } header nav a.on { font-weight: bold; text-decoration: underline; }
+  main { max-width: 1440px; margin: 18px auto; padding: 0 18px; }
+  .tabs { display: flex; gap: 4px; border-bottom: 2px solid #d9dde1; margin-bottom: 16px; }
+  .tabs a { padding: 10px 16px; text-decoration: none; color: #444; border-radius: 6px 6px 0 0; }
+  .tabs a.on { background: #fff; color: #26890D; font-weight: bold; border: 1px solid #d9dde1; border-bottom: 2px solid #fff; margin-bottom: -2px; }
+  .card { background: #fff; border: 1px solid #e2e2e2; border-radius: 10px; padding: 18px; margin-bottom: 16px; }
+  h2 { font-size: 16px; margin: 0 0 12px; } .muted { color: #666; font-size: 12.5px; }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 16px; }
+  .kpi { background: #fff; border: 1px solid #e2e2e2; border-radius: 10px; padding: 14px 16px; }
+  .kpi .v { font-size: 26px; font-weight: bold; color: #1d1d1d; } .kpi .l { color: #666; font-size: 12.5px; margin-top: 2px; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid #eee; vertical-align: top; }
+  th { background: #f7f8f9; font-size: 12.5px; color: #444; position: sticky; top: 0; }
+  td.n, th.n { text-align: right; }
+  .btn { background: #26890D; color: #fff; border: 0; padding: 9px 14px; border-radius: 6px; font-weight: bold; cursor: pointer;
+         text-decoration: none; display: inline-block; font-size: 13.5px; }
+  .btn.grey { background: #53565A; } .btn.light { background: #eef0f2; color: #1d1d1d; }
+  .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+  .flash { background: #e8f5e3; border: 1px solid #b9dfae; padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 12px; font-weight: bold; white-space: nowrap; }
+  .b-eligible { background: #e3f4dd; color: #1e6b0a; } .b-not_registered { background: #e1eefb; color: #0d4f8b; }
+  .b-document_missing { background: #fdf0d5; color: #8a5a00; } .b-not_eligible { background: #eef0f2; color: #555; }
+  .bar { height: 8px; border-radius: 4px; background: #26890D; display: inline-block; vertical-align: middle; margin-left: 6px; }
+  .filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 12px; }
+  .filters label { font-size: 12px; color: #555; display: block; margin-bottom: 3px; }
+  .filters input, .filters select { padding: 7px; border: 1px solid #ccc; border-radius: 6px; font-size: 13px; }
+  .scroll { overflow-x: auto; max-height: 640px; overflow-y: auto; border: 1px solid #eee; border-radius: 8px; }
+  .scroll table { font-size: 12.5px; } .scroll td { white-space: nowrap; }
+  .pager { display: flex; gap: 6px; align-items: center; margin-top: 12px; }
+  details summary { cursor: pointer; color: #0d6ea8; font-size: 12.5px; }
+  .why { font-size: 12px; margin-top: 6px; width: 320px; white-space: normal; }
+  .ok { color: #1e6b0a; } .no { color: #b3261e; }
+  .demo { background: #fffbe6; }
+  .flow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; }
+  .flow span { background: #f0f7ec; border: 1px solid #cfe6c4; border-radius: 6px; padding: 6px 10px; }
+  code { background: #f2f3f5; padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
+</style>
+</head>
+<body>
+<header>
+  <b>e-Seba Citizen Services</b><small>Proactive service delivery PoC · synthetic data</small>
+  <nav>
+    <a href="/admin">Admin</a><a href="/admin/data" class="on">Data</a>
+    <a href="/simulator" target="_blank">WhatsApp simulator</a><a href="/officer">Officer</a>
+  </nav>
+</header>
+<main>
+  <div class="tabs">
+    <a href="?tab=overview" class="{{ 'on' if tab == 'overview' }}">Overview</a>
+    <a href="?tab=citizens" class="{{ 'on' if tab == 'citizens' }}">Citizens</a>
+    <a href="?tab=tables" class="{{ 'on' if tab == 'tables' }}">e-Seba source tables</a>
+    <a href="?tab=rules" class="{{ 'on' if tab == 'rules' }}">Rules</a>
+  </div>
+  {% if flash %}<div class="flash">{{ flash }}</div>{% endif %}
+
+{% if tab == 'overview' %}
+  <div class="kpis">
+    <div class="kpi"><div class="v">{{ "{:,}".format(total) }}</div><div class="l">Residents in the citizen view</div></div>
+    <div class="kpi"><div class="v">{{ "{:,}".format(families) }}</div><div class="l">Households</div></div>
+    <div class="kpi"><div class="v">{{ "{:,}".format(registered) }}</div>
+      <div class="l">Registered on e-Seba ({{ (100 * registered / total) | round | int if total else 0 }}%)</div></div>
+    <div class="kpi"><div class="v" style="font-size:16px;padding-top:8px">{{ run_at.strftime('%d-%m-%Y %H:%M') if run_at else 'Not run yet' }}</div>
+      <div class="l">Last eligibility run {{ run_id or '' }}</div></div>
+  </div>
+
+  <div class="actions">
+    <form method="post" action="/admin/data/run"><button class="btn">Run eligibility for all residents</button></form>
+    <form method="post" action="/admin/data/ingest"><button class="btn grey">Re-ingest from e-Seba tables</button></form>
+    <a class="btn light" href="/admin/data/export.csv">Export outcomes (CSV)</a>
+  </div>
+
+  <div class="card">
+    <h2>Eligibility outcome by service</h2>
+    {% if not run_id %}<p class="muted">No eligibility run yet. Click "Run eligibility for all residents".</p>{% else %}
+    <table>
+      <tr><th>Service</th>{% for o in OUTCOMES %}<th class="n">{{ OUTCOME_LABELS[o] }}</th>{% endfor %}<th class="n">Total</th></tr>
+      {% for s in SERVICES %}{% set tot = counts[s].values() | sum %}
+      <tr><td><b>{{ service_names.get(s, s) }}</b></td>
+        {% for o in OUTCOMES %}<td class="n"><a href="?tab=citizens&svc={{ s }}&outcome={{ o }}">{{ counts[s][o] }}</a>
+          <span class="bar" style="width:{{ (60 * counts[s][o] / tot) | int if tot else 0 }}px;
+            background:{{ {'eligible':'#26890D','not_registered':'#2E74B5','document_missing':'#E0A100','not_eligible':'#B0B6BC'}[o] }}"></span></td>{% endfor %}
+        <td class="n">{{ tot }}</td></tr>
+      {% endfor %}
+    </table>
+    <p class="muted">Eligible citizens receive the proactive notice; not-registered citizens receive a registration link;
+      citizens with a missing document receive an update link; not-eligible citizens receive no message.
+      Click a number to see the citizens behind it.</p>{% endif %}
+  </div>
+
+  <div class="row2">
+    <div class="card">
+      <h2>e-Seba source tables</h2>
+      <table>
+        <tr><th>Table in the e-Seba schema</th><th>PoC table</th><th class="n">Rows</th></tr>
+        {% for t in tables %}<tr><td>{{ t.eseba }}</td><td><a href="?tab=tables&table={{ t.name }}"><code>{{ t.name }}</code></a></td>
+          <td class="n">{{ "{:,}".format(t.rows) }}</td></tr>{% endfor %}
+      </table>
+    </div>
+    <div class="card">
+      <h2>Data flow</h2>
+      <div class="flow"><span>e-Seba tables and Golden Record</span>→<span>Data ingestion</span>→<span>Citizen view</span>→<span>Rule engine</span>→<span>WhatsApp journeys</span></div>
+      <h2 style="margin-top:18px">Last ingestion</h2>
+      <table>
+        <tr><th>Source</th><th class="n">Rows read</th><th class="n">Rows loaded</th><th class="n">Rejected</th></tr>
+        {% for r in ingest %}<tr><td><code>{{ r.source_id }}</code></td><td class="n">{{ "{:,}".format(r.rows_read) }}</td>
+          <td class="n">{{ "{:,}".format(r.rows_loaded) }}</td><td class="n">{{ r.rows_rejected }}</td></tr>{% endfor %}
+      </table>
+      {% if ingest %}<p class="muted">Completed {{ ingest[0].finished_at.strftime('%d-%m-%Y %H:%M') }} UTC</p>{% endif %}
+    </div>
+  </div>
+
+{% elif tab == 'citizens' %}
+  <form class="filters" method="get">
+    <input type="hidden" name="tab" value="citizens">
+    <div><label>Search name or ID</label><input name="q" value="{{ args.get('q', '') }}" placeholder="e.g. Laishram or DEMO1"></div>
+    <div><label>Service</label><select name="svc"><option value="">Both</option>
+      {% for s in SERVICES %}<option value="{{ s }}" {{ 'selected' if args.get('svc') == s }}>{{ s }}</option>{% endfor %}</select></div>
+    <div><label>Outcome</label><select name="outcome"><option value="">Any</option>
+      {% for o in OUTCOMES %}<option value="{{ o }}" {{ 'selected' if args.get('outcome') == o }}>{{ OUTCOME_LABELS[o] }}</option>{% endfor %}</select></div>
+    <div><label>District</label><select name="district"><option value="">All</option>
+      {% for d in districts %}<option {{ 'selected' if args.get('district') == d }}>{{ d }}</option>{% endfor %}</select></div>
+    <div><label>Registered on e-Seba</label><select name="reg"><option value="">Any</option>
+      <option value="yes" {{ 'selected' if args.get('reg') == 'yes' }}>Yes</option>
+      <option value="no" {{ 'selected' if args.get('reg') == 'no' }}>No</option></select></div>
+    <button class="btn">Apply</button>
+    <a class="btn light" href="?tab=citizens">Clear</a>
+    <a class="btn light" href="/admin/data/export.csv?{{ request.query_string.decode() }}">Export CSV</a>
+  </form>
+  <p class="muted">{{ "{:,}".format(total) }} citizens match. {% if not run_id %}<b>Run eligibility on the Overview tab to see outcomes.</b>{% endif %}
+    Mobile numbers are masked; demo citizens are highlighted.</p>
+  <div class="scroll">
+  <table>
+    <tr><th>ID</th><th>Name</th><th>Age</th><th>Relationship</th><th>District</th><th>Mobile</th><th class="n">Resident since</th>
+      <th>Occupation</th><th class="n">Family income (Rs)</th><th>e-Seba</th><th>Documents missing (for the service)</th>
+      <th>PRC</th><th>INC</th><th>Why</th></tr>
+    {% for r in rows %}
+    <tr class="{{ 'demo' if r.demo }}">
+      <td><code>{{ r.id }}</code></td><td>{{ r.name }}</td><td>{{ r.age }} {{ r.gender }}</td><td>{{ r.relation }}</td>
+      <td>{{ r.district }}</td><td>{{ r.mobile }}</td><td class="n">{{ r.since or '-' }} ({{ r.years or '-' }} y)</td>
+      <td>{{ r.occupation }}</td><td class="n">{{ "{:,}".format(r.income) if r.income else '-' }}</td>
+      <td>{{ 'Registered' if r.registered else 'Not registered' }}</td>
+      <td>{{ r.missing | map('replace', '_', ' ') | join(', ') or '-' }}</td>
+      {% for s in SERVICES %}<td>{% if r[s] %}<span class="badge b-{{ r[s] }}">{{ OUTCOME_LABELS[r[s]] }}</span>{% else %}-{% endif %}</td>{% endfor %}
+      <td><details><summary>Rules</summary><div class="why">
+        {% for s in SERVICES %}<b>{{ s }}</b><br>
+          {% for x in r.reasons[s] %}<span class="{{ 'ok' if x.passed else 'no' }}">{{ '✔' if x.passed else '✘' }}</span> {{ x.rule }}<br>{% endfor %}
+          {% if r.missing_for[s] %}Missing: {{ r.missing_for[s] | map('replace', '_', ' ') | join(', ') }}<br>{% endif %}
+          {% if s == 'PRC' and r.prc_valid %}Already holds a valid PRC<br>{% endif %}
+          {% if s == 'INC' and r.inc_valid %}Holds a valid income certificate<br>{% endif %}
+        {% endfor %}</div></details></td>
+    </tr>
+    {% endfor %}
+  </table>
+  </div>
+  <div class="pager">
+    {% set qs = request.args.to_dict() %}
+    {% if page > 1 %}{% set _ = qs.update({'page': page - 1}) %}<a class="btn light" href="?{{ qs | urlencode }}">‹ Previous</a>{% endif %}
+    <span class="muted">Page {{ page }} of {{ pages }}</span>
+    {% if page < pages %}{% set _ = qs.update({'page': page + 1}) %}<a class="btn light" href="?{{ qs | urlencode }}">Next ›</a>{% endif %}
+  </div>
+
+{% elif tab == 'tables' %}
+  <form class="filters" method="get">
+    <input type="hidden" name="tab" value="tables">
+    <div><label>Table</label><select name="table" onchange="this.form.submit()">
+      {% for n, m, e in tables %}<option value="{{ n }}" {{ 'selected' if n == table }}>{{ e }} ({{ n }})</option>{% endfor %}</select></div>
+  </form>
+  <p class="muted">{{ "{:,}".format(total) }} rows in <code>{{ table }}</code>. Column names follow the e-Seba database schema.
+    Mobile numbers are masked.</p>
+  <div class="scroll">
+  <table>
+    <tr>{% for c in cols %}<th>{{ c }}</th>{% endfor %}</tr>
+    {% for row in data %}<tr>{% for v in row %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}
+  </table>
+  </div>
+  <div class="pager">
+    {% if page > 1 %}<a class="btn light" href="?tab=tables&table={{ table }}&page={{ page - 1 }}">‹ Previous</a>{% endif %}
+    <span class="muted">Page {{ page }} of {{ pages }}</span>
+    {% if page < pages %}<a class="btn light" href="?tab=tables&table={{ table }}&page={{ page + 1 }}">Next ›</a>{% endif %}
+  </div>
+
+{% elif tab == 'rules' %}
+  <div class="row2">
+  {% for s in SERVICES %}
+    <div class="card">
+      <h2>{{ service_names.get(s, s) }} ({{ s }})</h2>
+      <table>
+        <tr><th>Condition</th><th>Field</th><th>Check</th></tr>
+        {% for r in (rules[s].all if rules.get(s) else []) %}
+        <tr><td>{{ r.message }}</td><td><code>{{ r.field }}</code></td><td><code>{{ r.op }} {{ r.value }}</code></td></tr>
+        {% endfor %}
+      </table>
+      <h2 style="margin-top:16px">Mandatory documents</h2>
+      <table>
+        <tr><th>Document</th><th>From e-Seba</th></tr>
+        {% for d in docs[s] %}<tr><td>{{ labels.get(d.doc_type, d.doc_type) }}{% if d.min_age %} (age {{ d.min_age }}+){% endif %}</td>
+          <td><code>attachment.document_type = {{ d.doc_type }}</code></td></tr>{% endfor %}
+      </table>
+    </div>
+  {% endfor %}
+  </div>
+  <div class="card">
+    <h2>Where each rule field comes from</h2>
+    <table>
+      <tr><th>Rule field</th><th>Source in e-Seba</th></tr>
+      <tr><td><code>age</code></td><td><code>citizen.date_of_birth</code></td></tr>
+      <tr><td><code>years_of_residence</code></td><td>Golden Record residence (<code>gr_residence.residing_date</code>)</td></tr>
+      <tr><td><code>relation</code></td><td>Relationship with the head of family in the household (<code>citizen.household_id</code>)</td></tr>
+      <tr><td><code>family_income</code></td><td><code>income_detail.yearly_income</code> of the head of family</td></tr>
+      <tr><td><code>has_valid_prc</code>, <code>has_valid_income_cert</code></td><td><code>certificate_issued.cert_name</code> and <code>expiry_date</code></td></tr>
+      <tr><td><code>registered</code></td><td><code>citizen.username</code> (portal account)</td></tr>
+      <tr><td>Documents</td><td><code>attachment.document_type</code> through <code>application_submission</code></td></tr>
+    </table>
+    <p class="muted">Rules are illustrative and held as configuration; they will be confirmed with the Department.</p>
+  </div>
+{% endif %}
+</main>
+</body>
+</html>
