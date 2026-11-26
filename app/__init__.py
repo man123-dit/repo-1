@@ -15,6 +15,7 @@ def create_app(config_class=Config):
     db.init_app(app)
 
     from . import models  # noqa: F401  (registers the tables)
+    from . import eseba_models  # noqa: F401  (e-Seba source tables)
     from .api.health import bp as health_bp
     from .api.webhook import bp as webhook_bp
     from .api.webhook_twilio import bp as webhook_twilio_bp
@@ -23,6 +24,7 @@ def create_app(config_class=Config):
     from .api.portal import bp as portal_bp
     from .api.dashboard import bp as dashboard_bp
     from .api.simulator import bp as simulator_bp
+    from .api.data import bp as data_bp
 
     app.register_blueprint(health_bp)
     app.register_blueprint(webhook_bp)
@@ -32,6 +34,7 @@ def create_app(config_class=Config):
     app.register_blueprint(portal_bp)
     app.register_blueprint(dashboard_bp)
     app.register_blueprint(simulator_bp)
+    app.register_blueprint(data_bp)
 
     @app.get("/")
     def index():
