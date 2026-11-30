@@ -1,11 +1,13 @@
 """Citizen Services pages: the chat (/assist), the form API, files and the officer queue (/assist/officer)."""
 import io
+import uuid
 
 from flask import Blueprint, abort, jsonify, redirect, render_template, request, send_file, url_for
 
 from ..api.dashboard import login_required
 from ..eseba_models import EsCitizen
 from ..extensions import db
+from ..models import MessageLog
 from . import applications as apps
 from . import bot, catalog
 from .models import AssistApplication, AssistConversation, AssistDocument, AssistEvent, AssistMessage
@@ -62,6 +64,10 @@ def send():
     if not wa or not (body or button_id):
         return jsonify({"ok": False}), 400
     db.session.add(AssistMessage(wa_id=wa, direction="in", kind="text", payload={"text": body}))
+    # Shared message log: the admin dashboard lists it under "Recent messages", same as the proactive chat.
+    db.session.add(MessageLog(direction="in", whatsapp_no=wa, provider_msg_id=f"assistin.{uuid.uuid4().hex[:12]}",
+                              event_type="assist_button" if button_id else "assist_text",
+                              payload={"source": "simulator", "text": body, "button_id": button_id, "assist": True}))
     db.session.commit()
     bot.handle(wa, body, button_id)
     return jsonify({"ok": True})

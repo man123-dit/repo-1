@@ -8,8 +8,10 @@
   Submit ▶ thank-you + acknowledgement ▶ officer approves / returns / rejects ▶ WhatsApp update
 """
 import re
+import uuid
 
 from ..extensions import db
+from ..models import MessageLog
 from ..services import otp as otp_svc
 from . import applications as apps
 from . import catalog
@@ -23,6 +25,10 @@ YES_NO = [{"id": "APPLY_YES", "title": "Apply for a service"}, {"id": "TRACK", "
 # ---------------- messaging ----------------
 def post(wa, kind, **payload):
     db.session.add(AssistMessage(wa_id=wa, direction="out", kind=kind, payload=payload))
+    # Also record it in the shared message log, so it shows under "Recent messages" on the admin dashboard.
+    shown = payload.get("text") or payload.get("title") or payload.get("filename") or ""
+    db.session.add(MessageLog(direction="out", whatsapp_no=wa, provider_msg_id=f"assist.{uuid.uuid4().hex[:12]}",
+                              event_type=f"assist_{kind}", payload={"request": {"text": shown}, "assist": True}))
     db.session.commit()
 
 
