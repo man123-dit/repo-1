@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ app.application_no }} – Officer review</title>
+<style>
+  body { font-family: Arial, Helvetica, sans-serif; background: #f4f5f7; margin: 0; color: #1d1d1d; }
+  header { background: #1f3a5f; color: #fff; padding: 14px 20px; font-weight: bold; display: flex; align-items: center; }
+  header small { font-weight: normal; opacity: .85; margin-left: 8px; flex: 1; }
+  header a { color: #fff; font-weight: normal; font-size: 14px; margin-left: 16px; }
+  main { max-width: 1080px; margin: 22px auto; padding: 0 16px; display: grid; grid-template-columns: 1fr 340px; gap: 16px; }
+  .card { background: #fff; border: 1px solid #e2e2e2; border-radius: 10px; padding: 18px; margin-bottom: 16px; }
+  h1 { font-size: 19px; margin: 0 0 4px; } h2 { font-size: 15px; margin: 18px 0 8px; color: #1f3a5f; }
+  h2:first-child { margin-top: 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  td { padding: 7px 8px; border-bottom: 1px solid #f0f0f0; vertical-align: top; }
+  td.k { color: #555; width: 42%; }
+  .pill { font-size: 12px; padding: 3px 9px; border-radius: 10px; }
+  .under_review { background: #fff4d6; color: #7a5700; } .returned { background: #fdecec; color: #a01d17; }
+  .issued { background: #e3f4dd; color: #1e6b0a; } .rejected { background: #ececec; color: #444; }
+  .chip { font-size: 12px; padding: 2px 8px; border-radius: 10px; }
+  .c-ok { background: #e3f4dd; color: #1e6b0a; } .c-up { background: #e1eefb; color: #0d4f8b; } .c-miss { background: #fdecec; color: #b3261e; }
+  .muted { color: #666; font-size: 13px; }
+  textarea { width: 100%; box-sizing: border-box; min-height: 70px; padding: 8px; border: 1px solid #ccc; border-radius: 6px; font-family: inherit; font-size: 14px; }
+  .chk { display: block; font-size: 13.5px; margin: 4px 0; }
+  button { border: 0; padding: 10px 14px; border-radius: 6px; font-weight: bold; cursor: pointer; color: #fff; width: 100%; margin-top: 8px; font-size: 14px; }
+  .approve { background: #26890D; } .return { background: #c77700; } .reject { background: #a01d17; }
+  .ev { font-size: 13px; border-left: 2px solid #d5d9e0; padding: 0 0 10px 10px; margin-left: 4px; }
+  .ev b { display: block; } .flag { background: #fff5f5; }
+  a { color: #0d4f8b; }
+  .note { font-size: 12px; color: #666; margin-top: 8px; }
+</style>
+</head>
+<body>
+<header>e-Seba Officer Console <small>WhatsApp applications · PoC · synthetic data</small>
+  <a href="/assist/officer">← Queue</a><a href="/assist">Citizen chat</a></header>
+<main>
+  <div>
+    <div class="card">
+      <h1>{{ view.service }}</h1>
+      <div class="muted">Application <b>{{ app.application_no }}</b> · {{ app.citizen_id }} · submitted via WhatsApp
+        {% if app.submitted_at %}on {{ app.submitted_at.strftime("%d-%m-%Y %H:%M") }}{% endif %}
+        · <span class="pill {{ app.status }}">{{ labels[app.status] }}</span></div>
+      {% if app.officer_remark %}<p class="muted"><b>Officer remark:</b> {{ app.officer_remark }}</p>{% endif %}
+      {% if app.certificate_no %}<p>Certificate <b>{{ app.certificate_no }}</b> –
+        <a href="/assist/files/cert/{{ app.cert_token }}.pdf" target="_blank">open</a></p>{% endif %}
+    </div>
+    <div class="card">
+      {% for s in view.sections %}
+      <h2>{{ s.title }}</h2>
+      <table>
+        {% for f in s.fields %}
+        <tr class="{{ 'flag' if f.flag }}"><td class="k">{{ f.label }}</td><td>{{ f.value or "–" }}</td></tr>
+        {% endfor %}
+      </table>
+      {% endfor %}
+      <h2>Documents</h2>
+      <table>
+        {% for d in view.documents %}
+        <tr class="{{ 'flag' if d.flag }}"><td class="k">{{ d.label }}{% if d.required %} *{% endif %}</td>
+          <td>{% if d.uploaded %}<span class="chip c-up">Uploaded on WhatsApp</span> <a href="{{ d.view }}" target="_blank">{{ d.uploaded }}</a>
+              {% elif d.on_record %}<span class="chip c-ok">On e-Seba record</span>
+              {% elif d.required %}<span class="chip c-miss">Not provided</span>
+              {% else %}<span class="muted">Not provided (optional)</span>{% endif %}</td></tr>
+        {% endfor %}
+      </table>
+      {% if app.ack_token %}<p class="muted">Acknowledgement slip: <a href="/assist/files/ack/{{ app.ack_token }}.pdf" target="_blank">open</a></p>{% endif %}
+    </div>
+  </div>
+
+  <div>
+    {% if app.status == "under_review" %}
+    <div class="card">
+      <h2>Decision</h2>
+      <form method="post" id="decide">
+        <label class="muted" for="remark">Remark (required to return or reject)</label>
+        <textarea name="remark" id="remark" placeholder="e.g. Jamabandi copy is not legible, please upload a clear copy."></textarea>
+        <p class="muted" style="margin:10px 0 4px"><b>To return for correction</b>, tick what the citizen must update:</p>
+        {% for d in view.documents %}
+        <label class="chk"><input type="checkbox" name="docs" value="{{ d.type }}"> {{ d.label }}</label>
+        {% endfor %}
+        {% for s in view.sections[2:] %}{% for f in s.fields if f.key != "epic" %}
+        <label class="chk"><input type="checkbox" name="fields" value="{{ f.key }}"> {{ f.label }}</label>
+        {% endfor %}{% endfor %}
+        <button class="approve" name="action" value="approve">Approve and issue certificate</button>
+        <button class="return" name="action" value="return">Return to citizen for correction</button>
+        <button class="reject" name="action" value="reject">Reject</button>
+        <div class="note">The citizen is informed on WhatsApp straight away. Approving issues a SPECIMEN certificate PDF.</div>
+      </form>
+    </div>
+    {% endif %}
+    <div class="card">
+      <h2>History</h2>
+      {% for e in events %}
+      <div class="ev"><b>{{ e.event | replace("_", " ") | capitalize }}</b>
+        <span class="muted">{{ e.at.strftime("%d-%m-%Y %H:%M") }} · {{ e.actor }}</span>
+        {% if e.note %}<div>{{ e.note }}</div>{% endif %}</div>
+      {% else %}<p class="muted">No events yet.</p>{% endfor %}
+    </div>
+  </div>
+</main>
+<script>
+document.getElementById("decide")?.addEventListener("submit", e => {
+  const a = e.submitter?.value, r = document.getElementById("remark").value.trim();
+  if ((a === "return" || a === "reject") && !r) { e.preventDefault(); alert("Please enter a remark first."); return; }
+  if (a === "return" && !document.querySelector("#decide input:checked")) {
+    e.preventDefault(); alert("Tick at least one document or field the citizen must update."); }
+});
+</script>
+</body>
+</html>

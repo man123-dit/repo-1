@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Officer – WhatsApp applications</title>
+<style>
+  body { font-family: Arial, Helvetica, sans-serif; background: #f4f5f7; margin: 0; color: #1d1d1d; }
+  header { background: #1f3a5f; color: #fff; padding: 14px 20px; font-weight: bold; display: flex; align-items: center; }
+  header small { font-weight: normal; opacity: .85; margin-left: 8px; flex: 1; }
+  header a { color: #fff; font-weight: normal; font-size: 14px; margin-left: 16px; }
+  main { max-width: 1080px; margin: 22px auto; padding: 0 16px; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+  .tabs a { text-decoration: none; padding: 8px 14px; border-radius: 18px; background: #fff; border: 1px solid #d5d9e0; color: #1d1d1d; font-size: 14px; }
+  .tabs a.on { background: #1f3a5f; color: #fff; border-color: #1f3a5f; }
+  .tabs b { margin-left: 4px; }
+  .card { background: #fff; border: 1px solid #e2e2e2; border-radius: 10px; padding: 18px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid #eee; vertical-align: top; }
+  th { font-size: 12.5px; color: #555; text-transform: uppercase; letter-spacing: .3px; }
+  .pill { font-size: 12px; padding: 3px 9px; border-radius: 10px; white-space: nowrap; }
+  .under_review { background: #fff4d6; color: #7a5700; } .returned { background: #fdecec; color: #a01d17; }
+  .issued { background: #e3f4dd; color: #1e6b0a; } .rejected { background: #ececec; color: #444; }
+  .msg { background: #e3f4dd; border: 1px solid #b9dfae; color: #1e6b0a; padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; font-size: 14px; }
+  a.open { color: #0d4f8b; font-weight: bold; text-decoration: none; }
+  .muted { color: #666; font-size: 13px; }
+</style>
+</head>
+<body>
+<header>e-Seba Officer Console <small>WhatsApp applications · PoC · synthetic data</small>
+  <a href="/assist">Citizen chat</a><a href="/admin/data">Data</a></header>
+<main>
+  {% if msg %}<div class="msg">{{ msg }}</div>{% endif %}
+  <div class="tabs">
+    {% for s in ["under_review", "returned", "issued", "rejected"] %}
+    <a href="?status={{ s }}" class="{{ 'on' if status == s }}">{{ labels[s] }}<b>{{ counts[s] }}</b></a>
+    {% endfor %}
+    <a href="?status=all" class="{{ 'on' if status == 'all' }}">All</a>
+  </div>
+  <div class="card">
+    {% if rows %}
+    <table>
+      <tr><th>Application No.</th><th>Applicant</th><th>Service</th><th>Office</th><th>Submitted</th><th>Status</th><th></th></tr>
+      {% for r in rows %}
+      <tr>
+        <td><b>{{ r.application_no }}</b>{% if r.submissions and r.submissions > 1 %}<div class="muted">Resubmitted ({{ r.submissions }})</div>{% endif %}</td>
+        <td>{{ names.get(r.citizen_id, "") }}<div class="muted">{{ r.citizen_id }}</div></td>
+        <td>{{ services[r.service_code].title }}</td>
+        <td>{{ r.office }}</td>
+        <td>{{ r.submitted_at.strftime("%d-%m-%Y %H:%M") if r.submitted_at else "" }}</td>
+        <td><span class="pill {{ r.status }}">{{ labels[r.status] }}</span></td>
+        <td><a class="open" href="/assist/officer/app/{{ r.application_no }}">{{ "Review" if r.status == "under_review" else "View" }} →</a></td>
+      </tr>
+      {% endfor %}
+    </table>
+    {% else %}
+    <p class="muted">No applications in this list. Applications submitted from the WhatsApp chat appear under "Under review".</p>
+    {% endif %}
+  </div>
+</main>
+</body>
+</html>
