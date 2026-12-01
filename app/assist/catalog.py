@@ -1,20 +1,20 @@
 """What the citizen can apply for, as on the e-Seba portal's Apply New Services page.
 
-Domicile, Permanent Resident and Income Certificates have a full form in the chat; every other
+Permanent Resident Certificate (PRC, earlier listed as Domicile) and Income Certificate have a full
+form in the chat; every other
 service opens the e-Seba portal.
 """
 PORTAL_URL = "https://esebamanipur.mn.gov.in/"
 
 CATEGORIES = [
-    {"id": "CAT_REV", "title": "Revenue Department", "description": "Domicile, Income, PRC, OBC, SC, ST certificates"},
+    {"id": "CAT_REV", "title": "Revenue Department", "description": "PRC, Income, OBC, SC, ST certificates"},
     {"id": "CAT_EMP", "title": "Employment Exchange", "description": "Registration, renewal, transfer, vacancies"},
 ]
 
 SERVICES = {
     "CAT_REV": [
-        {"id": "DOM", "title": "Domicile Certificate", "form": True},
+        {"id": "PRC", "title": "Permanent Resident Certificate (PRC)", "form": True},
         {"id": "INC", "title": "Income Certificate", "form": True},
-        {"id": "PRC", "title": "Permanent Resident Certificate", "form": True},
         {"id": "OBC", "title": "OBC Certificate", "form": False},
         {"id": "SC", "title": "SC Certificate", "form": False},
         {"id": "ST", "title": "ST Certificate", "form": False},
@@ -29,15 +29,18 @@ SERVICES = {
 }
 
 ALL_SERVICES = {s["id"]: s for group in SERVICES.values() for s in group}
+# Domicile and PRC are one certificate; only PRC is listed. DOM is kept so older Domicile applications still open.
+ALL_SERVICES["DOM"] = {"id": "DOM", "title": "Domicile Certificate", "form": True}
+SAME_SERVICE = {"DOM": ["DOM", "PRC"], "PRC": ["DOM", "PRC"]}
 
 # Prefix of the application number on e-Seba (PRC 1/..., Domicile 2/..., Income 3/...)
 APP_PREFIX = {"PRC": "1", "DOM": "2", "INC": "3"}
 
 DOC_LABELS = {
-    "photo": "Passport-size photograph",
+    "photo": "Passport size Photograph",
     "voter_id": "Voter ID of applicant or parents",
-    "id_proof": "Proof of identity of the applicant",
-    "jamabandi_patta": "Up-to-date Jamabandi or Patta",
+    "id_proof": "Any identity proof of the applicant",
+    "jamabandi_patta": "Upto date Jamabandi or Patta",
     "income_proof": "Income proof (salary slip, pension book or Lambu-verified certificate)",
 }
 

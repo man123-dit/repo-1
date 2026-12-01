@@ -98,15 +98,16 @@ def _next_number(service_code: str) -> str:
 
 def check_can_apply(es: EsCitizen, service_code: str) -> str | None:
     """Returns a reason the citizen cannot apply now, or None."""
+    codes = catalog.SAME_SERVICE.get(service_code, [service_code])   # Domicile and PRC count as one
     open_app = AssistApplication.query.filter(
-        AssistApplication.citizen_id == es.manipur_citizen_id, AssistApplication.service_code == service_code,
+        AssistApplication.citizen_id == es.manipur_citizen_id, AssistApplication.service_code.in_(codes),
         AssistApplication.status.in_(["under_review", "returned"])).first()
     if open_app:
         return (f"You already have an application for this service ({open_app.application_no}) that is "
                 f"{STATUS_LABELS[open_app.status].lower()}.")
     year_start = datetime(date.today().year, 1, 1)
     used = AssistApplication.query.filter(
-        AssistApplication.citizen_id == es.manipur_citizen_id, AssistApplication.service_code == service_code,
+        AssistApplication.citizen_id == es.manipur_citizen_id, AssistApplication.service_code.in_(codes),
         AssistApplication.submitted_at >= year_start).count()
     if used >= catalog.MAX_PER_YEAR:
         return (f"The Revenue Department allows at most {catalog.MAX_PER_YEAR} applications per service in a "
@@ -122,7 +123,7 @@ def new_draft(es: EsCitizen, wa_id: str, service_code: str) -> AssistApplication
         return draft
     p = profile(es)
     form = {"purpose": "", "serial_no": "", "income": p["income"] or "", "occupation": p["occupation"],
-            "birth_place": p["locality"] or "Manipur"}
+            "birth_place": "Manipur"}
     app = AssistApplication(application_no=_next_number(service_code), citizen_id=es.manipur_citizen_id,
                             wa_id=wa_id, service_code=service_code, status="draft", form=form,
                             office=f"SDO {p['subdivision']}" if p["subdivision"] else "SDO")
@@ -148,25 +149,43 @@ def form_view(app: AssistApplication) -> dict:
     returned_fields = app.returned_fields or []
     fld = lambda key, label, value, edit=False, kind="text", options=None: {  # noqa: E731
         "key": key, "label": label, "value": value, "editable": editable and edit
-        and (app.status == "draft" or key in returned_fields), "type": kind, "options": options or [],
+        and (app.status == "draft" or key in returned_fields), "type": kind, "options": options or [], "input": edit,
         "flag": key in returned_fields}
-    personal = [fld("name", "Applicant name", p["name"]), fld("father", "Father's / Mother's name", p["father"]),
-                fld("gender", "Gender", p["gender"]), fld("dob", "Date of birth", p["dob"]),
-                fld("mobile", "Mobile number", "******" + p["mobile"][-4:])]
-    address = [fld("house", "House / Door No.", p["house_no"]), fld("locality", "Address / Locality", p["locality"]),
-               fld("po", "Post Office", p["po"]), fld("ps", "Police Station", p["ps"]),
-               fld("sub", "Sub-Division", p["subdivision"]), fld("district", "District", p["district"]),
-               fld("pin", "Pin code", p["pincode"])]
-    purposes = catalog.PURPOSES[app.service_code]
-    if app.service_code == "INC":
-        details = [fld("occupation", "Occupation", f.get("occupation", ""), True),
-                   fld("income", "Annual family income (Rs)", f.get("income", ""), True, "number"),
-                   fld("purpose", "Purpose of the certificate", f.get("purpose", ""), True, "select", purposes)]
+    # Layout follows the e-Seba portal form: Personal → Address → Domicile/Income → Attachment details.
+    svc = app.service_code
+    inc = svc == "INC"
+    salutation = "Mr." if p["gender"] == "Male" else "Ms." if p["gender"] == "Female" else "None"
+    personal = [fld("salutation", "Salutation", salutation),
+                fld("name", "Applicant Name (Income Holder Name)" if inc else "Applicant Name", p["name"]),
+                fld("relationship", "Relationship with Applicant", "Father"),
+                fld("father", "Father's Name", p["father"]),
+                fld("gender", "Gender", p["gender"]),
+                fld("mobile", "Mobile No", "******" + p["mobile"][-4:]),
+                fld("submitted_by", "Application Submitted by", "Self")]
+    if inc:
+        personal.append(fld("dob", "Date of Birth", p["dob"]))
+    address = [fld("district", "District", p["district"]), fld("sub", "Sub-Division", p["subdivision"]),
+               fld("locality", "Address / Locality", p["locality"]), fld("house", "House / Door No", p["house_no"]),
+               fld("pin", "Pin Code", p["pincode"]), fld("po", "Post Office", p["po"]),
+               fld("ps", "Police Station", p["ps"])]
+    purposes = catalog.PURPOSES[svc]
+    sections = [{"step": 1, "title": "Personal Details", "fields": personal},
+                {"step": 2, "title": "Permanent Address", "fields": address}]
+    if inc:
+        sections.append({"step": 3, "title": "Occupation Details", "fields": [
+            fld("purpose", "Reason for Income Certificate", f.get("purpose", ""), True, "select", purposes),
+            fld("occupation", "Occupation of Applicant", f.get("occupation", ""), True),
+            fld("income", "Yearly Income from Occupation (Digits Only)", f.get("income", ""), True, "number")]})
     else:
-        details = [fld("epic", "EPIC No. (if issued)", p["epic"]),
-                   fld("serial_no", "Serial number in electoral roll", f.get("serial_no", ""), True),
-                   fld("purpose", "Purpose of the certificate", f.get("purpose", ""), True, "select", purposes),
-                   fld("birth_place", "Place of birth", f.get("birth_place", ""), True)]
+        kind = "Domicile" if svc == "DOM" else "Permanent Resident"
+        sections.append({"step": 3, "title": f"{kind} Details", "fields": [
+            fld("epic", "EPIC No. (if issued)", p["epic"]),
+            fld("serial_no", "Serial Number in Electoral Roll", f.get("serial_no", ""), True),
+            fld("purpose", f"Purpose of {kind} Certificate", f.get("purpose", ""), True, "select", purposes)]})
+        sections.append({"step": 3, "title": "Birth Details", "fields": [
+            fld("dob", "Date of Birth", p["dob"]),
+            fld("birth_place", "Place of Birth", f.get("birth_place", ""), True, "select", ["Manipur", "Other"])]})
+    step3 = "Income Details" if inc else ("Domicile Details" if svc == "DOM" else "PRC Details")
     uploaded = {d.doc_type: d for d in AssistDocument.query.filter_by(application_no=app.application_no)}
     docs = []
     for d in required_docs(app.service_code, p["age"]) + catalog.OPTIONAL_DOCS[app.service_code]:
@@ -180,9 +199,8 @@ def form_view(app: AssistApplication) -> dict:
     return {"application_no": app.application_no, "service": service, "status": app.status,
             "status_label": STATUS_LABELS[app.status], "editable": editable, "office": app.office,
             "remark": app.officer_remark if app.status == "returned" else None,
-            "sections": [{"title": "Step 1 · Personal details (from your e-Seba profile)", "fields": personal},
-                         {"title": "Step 2 · Address (from your e-Seba profile)", "fields": address},
-                         {"title": f"Step 3 · {service.replace(' Certificate', '')} details", "fields": details}],
+            "steps": ["Personal Details", "Address Details", step3, "Attachment Details"],
+            "sections": sections,
             "documents": docs,
             "declaration": ("I hereby declare that the information given above and in the enclosed documents is true "
                             "to the best of my knowledge and belief and nothing has been concealed therein.")}

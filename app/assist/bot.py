@@ -3,7 +3,7 @@
   Hi ─┬─ registered ─────▶ Welcome + "Would you like to apply for a service?"
       └─ not registered ─▶ Register on WhatsApp: mobile OTP ▶ Aadhaar ▶ consent ▶ Aadhaar OTP
                            ▶ details from the Golden Record ▶ marital status ▶ email ▶ confirm
-  Apply ▶ category (Revenue / Employment Exchange) ▶ service ▶ form (Domicile, PRC, Income)
+  Apply ▶ category (Revenue / Employment Exchange) ▶ service ▶ form (PRC, Income)
         or a link to the e-Seba portal (every other service)
   Submit ▶ thank-you + acknowledgement ▶ officer approves / returns / rejects ▶ WhatsApp update
 """
@@ -214,7 +214,7 @@ def show_categories(wa, st, es):
 def show_services(wa, st, cat):
     _set(st, "SERVICE", category=cat)
     rows = [{"id": s["id"], "title": s["title"],
-             "description": "Apply on WhatsApp" if s["form"] else "Apply on the e-Seba portal"}
+             "description": s.get("note") or ("Apply on WhatsApp" if s["form"] else "Apply on the e-Seba portal")}
             for s in catalog.SERVICES[cat]]
     title = next(c["title"] for c in catalog.CATEGORIES if c["id"] == cat)
     post(wa, "list", text=f"*{title}*\nPlease select a service.", button="Services",
@@ -222,6 +222,7 @@ def show_services(wa, st, cat):
 
 
 def choose_service(wa, st, es, sid):
+    sid = "PRC" if sid == "DOM" else sid          # Domicile and PRC are one certificate
     svc = catalog.ALL_SERVICES[sid]
     if not svc["form"]:
         _set(st, "MENU")

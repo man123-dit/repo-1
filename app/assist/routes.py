@@ -15,7 +15,7 @@ from .models import AssistApplication, AssistConversation, AssistDocument, Assis
 bp = Blueprint("assist", __name__)
 
 PERSONAS = {
-    "DEMO1": "Registered · apply for Domicile or PRC",
+    "DEMO1": "Registered · apply for PRC",
     "DEMO2": "Registered · apply for Income Certificate",
     "DEMO3": "Not registered · register on WhatsApp, then apply",
     "DEMO4": "Registered · Jamabandi missing, upload in the form",
