@@ -80,6 +80,45 @@
   .err { color: #b3261e; font-size: 13px; min-height: 18px; margin-bottom: 6px; }
   .remark { background: #fdecec; color: #8c1d18; border-radius: 8px; padding: 10px; font-size: 13px; margin-top: 10px; }
   .status { background: #e1eefb; color: #0d4f8b; border-radius: 8px; padding: 10px; font-size: 13px; margin-top: 10px; }
+
+  /* portal-style application form: 4-step wizard with progress bar */
+  .fhead { padding: 4px 0 6px; } .fhead h3 { font-size: 15px; margin: 6px 0 2px; } .fhead .mand { font-size: 11px; color: #b3261e; }
+  .prog { display: flex; margin: 10px -4px 6px; position: relative; }
+  .prog .st { flex: 1; text-align: center; position: relative; font-size: 10.5px; color: #667781; line-height: 1.2; cursor: default; }
+  .prog .st::before { content: ""; position: absolute; top: 12px; left: -50%; width: 100%; height: 2px; background: #dcdfe3; z-index: 0; }
+  .prog .st:first-child::before { display: none; }
+  .prog .st.done::before, .prog .st.on::before { background: #5b3fd6; }
+  .prog .dot { width: 24px; height: 24px; border-radius: 50%; margin: 0 auto 4px; border: 2px solid #c9ccd1; background: #fff;
+               display: flex; align-items: center; justify-content: center; font-size: 11px; color: #8a9096; position: relative; z-index: 1; }
+  .prog .on .dot { border-color: #5b3fd6; color: #5b3fd6; box-shadow: inset 0 0 0 4px #fff, inset 0 0 0 12px #5b3fd6; }
+  .prog .done .dot { background: #5b3fd6; border-color: #5b3fd6; color: #fff; }
+  .prog .on, .prog .done { color: #111b21; } .prog .done { cursor: pointer; }
+  .pbar { height: 4px; background: #eceef1; border-radius: 3px; overflow: hidden; margin-bottom: 4px; }
+  .pbar i { display: block; height: 100%; background: #5b3fd6; transition: width .25s; }
+  .pct { font-size: 11px; color: #667781; text-align: right; margin-bottom: 4px; }
+  .box { border: 1px solid #e4e6ea; border-radius: 8px; margin: 10px 0; }
+  .box .bt { font-size: 13px; font-weight: 700; padding: 9px 10px; border-bottom: 1px solid #eef0f2; background: #fafafb; }
+  .box .bt::before { content: ""; display: inline-block; width: 3px; height: 13px; background: #111b21; margin-right: 7px; vertical-align: -2px; }
+  .box .bb { padding: 10px; }
+  .ofld { position: relative; margin: 6px 0 12px; }
+  .ofld label { position: absolute; top: -7px; left: 8px; background: #fff; padding: 0 4px; font-size: 10.5px; color: #54656f; z-index: 1; }
+  .ofld label .rq { color: #d93025; }
+  .ofld .ro, .ofld input, .ofld select { width: 100%; font-size: 13.5px; padding: 10px 9px 8px; border: 1px solid #c9ccd1; border-radius: 6px;
+      background: #fff; min-height: 38px; font-family: inherit; }
+  .ofld .ro { color: #3b4a54; background: #f7f8f9; }
+  .ofld input, .ofld select { border-color: #5b3fd6; }
+  .ofld.flag .ro, .ofld.flag input, .ofld.flag select { border: 1.5px solid #e54b4b; }
+  .dcard { border: 1px solid #e4e6ea; border-radius: 8px; padding: 10px; margin-bottom: 8px; }
+  .dcard.ok { background: #effaef; border-color: #cfe9cf; } .dcard.flag { border-color: #e54b4b; }
+  .dcard .dn { font-size: 13px; font-weight: 600; } .dcard .dm { font-size: 11px; color: #667781; margin: 2px 0 7px; word-break: break-all; }
+  .tag { font-size: 10px; padding: 1px 6px; border-radius: 4px; margin-left: 4px; font-weight: 600; vertical-align: 1px; }
+  .t-req { background: #fdecec; color: #b3261e; } .t-opt { background: #eceef1; color: #54656f; } .t-rec { background: #e3f4dd; color: #1e6b0a; }
+  .dbtn { display: inline-block; font-size: 12px; padding: 5px 12px; border-radius: 5px; cursor: pointer; font-weight: 600; text-decoration: none; margin-right: 6px; }
+  .d-up { background: #5b3fd6; color: #fff; } .d-out { border: 1px solid #b9b0ea; color: #5b3fd6; background: #fff; }
+  .nav { display: flex; gap: 10px; justify-content: center; margin: 14px 0 4px; }
+  .nav button { min-width: 90px; padding: 9px 16px; border-radius: 6px; border: 0; font-weight: 600; font-size: 14px; cursor: pointer; font-family: inherit; }
+  .nav .bk { background: #e6e1fa; color: #5b3fd6; } .nav .nx { background: #5b3fd6; color: #fff; }
+  .nav button:disabled { opacity: .5; }
 </style>
 </head>
 <body>
@@ -104,7 +143,7 @@
     <button class="btn secondary" id="reset">Clear this chat</button>
     <ol class="steps">
       <li>Send "Hi". A registered citizen is welcomed; an unregistered one can register in the chat.</li>
-      <li>Apply → choose the department → choose the service. Domicile, PRC and Income open a pre-filled form.</li>
+      <li>Apply → choose the department → choose the service. Permanent Resident Certificate (PRC) and Income open a pre-filled form.</li>
       <li>Fill in the highlighted fields, upload any missing document, accept the declaration and submit.</li>
       <li>Open the officer queue to approve, return for correction or reject. The citizen is updated in the chat.</li>
     </ol>
@@ -200,61 +239,98 @@ function openList(m) {
 }
 function closeSheets() { document.querySelectorAll(".sheet").forEach(s => s.classList.remove("open")); }
 
-/* application form */
-let currentApp = null;
+/* application form: portal-style 4-step wizard with a progress bar */
+let currentApp = null, F = null, step = 1;
 async function openForm(appNo) {
-  currentApp = appNo;
-  const r = await fetch("/assist/form/" + appNo); drawForm(await r.json());
-  document.getElementById("formSheet").classList.add("open");
+  currentApp = appNo; step = 1; vals = {};
+  const r = await fetch("/assist/form/" + appNo); F = await r.json();
+  if (F.status === "returned") {           // jump to the first step the officer flagged
+    const s = F.sections.find(x => x.fields.some(f => f.flag));
+    step = s ? s.step : (F.documents.some(d => d.flag) ? 4 : 1);
+  }
+  drawForm(); document.getElementById("formSheet").classList.add("open");
 }
-function drawForm(f, error) {
-  document.getElementById("formTitle").textContent = f.service + " · " + f.application_no;
-  let h = "";
+let vals = {};
+function keep() { document.querySelectorAll("#formBody [data-k]").forEach(e => vals[e.dataset.k] = e.value); }
+function fieldHtml(x) {
+  const v = vals[x.key] ?? x.value ?? "";
+  let ctl;
+  if (x.editable && x.type === "select") ctl = `<select data-k="${x.key}"><option value="">Select</option>` +
+      x.options.map(o => `<option ${o === v ? "selected" : ""}>${esc(o)}</option>`).join("") + "</select>";
+  else if (x.editable) ctl = `<input data-k="${x.key}" value="${esc(v)}" ${x.type === "number" ? 'inputmode="numeric"' : ""}>`;
+  else ctl = `<div class="ro">${esc(x.value) || "&nbsp;"}</div>`;
+  return `<div class="ofld ${x.flag ? "flag" : ""}"><label>${esc(x.label)}${x.input ? ' <span class="rq">*</span>' : ""}</label>${ctl}</div>`;
+}
+function drawForm(error) {
+  const f = F, n = f.steps.length;
+  document.getElementById("formTitle").textContent = f.service;
+  let h = `<div class="fhead"><h3>Apply for ${esc(f.service)}</h3><div class="mand">Fields with * are mandatory. ` +
+          `Please fill in all required details.</div></div>`;
+  h += `<div class="prog">` + f.steps.map((t, i) => {
+    const k = i + 1, cls = k < step ? "done" : k === step ? "on" : "";
+    return `<div class="st ${cls}" data-go="${k}"><div class="dot">${k < step ? "✓" : k}</div>${esc(t)}</div>`; }).join("") + `</div>`;
+  const pct = Math.round((step - 1) / (n - 1) * 100);
+  h += `<div class="pbar"><i style="width:${pct}%"></i></div><div class="pct">Step ${step} of ${n} · ${pct}% complete</div>`;
   if (f.remark) h += `<div class="remark"><b>Returned by the officer:</b> ${esc(f.remark)}</div>`;
   if (!f.editable) h += `<div class="status">Status: <b>${esc(f.status_label)}</b>. This application can no longer be edited.</div>`;
-  f.sections.forEach(s => {
-    h += `<div class="sec">${esc(s.title)}</div>`;
-    s.fields.forEach(x => {
-      let ctl;
-      if (x.editable && x.type === "select") ctl = `<select data-k="${x.key}"><option value="">Select…</option>` +
-        x.options.map(o => `<option ${o === x.value ? "selected" : ""}>${esc(o)}</option>`).join("") + "</select>";
-      else if (x.editable) ctl = `<input data-k="${x.key}" value="${esc(x.value)}" ${x.type === "number" ? 'inputmode="numeric"' : ""}>`;
-      else ctl = `<div class="ro">${esc(x.value) || "–"}</div>`;
-      h += `<div class="fld ${x.flag ? "flag" : ""}"><label>${esc(x.label)}${x.editable ? " *" : ""}</label>${ctl}</div>`;
+  if (step < n) {
+    f.sections.filter(s => s.step === step).forEach(s => {
+      h += `<div class="box"><div class="bt">${esc(s.title)}</div><div class="bb">${s.fields.map(fieldHtml).join("")}</div></div>`; });
+  } else {
+    h += `<div class="box"><div class="bt">Upload Documents</div><div class="bb">` +
+         `<div class="dm" style="font-size:11px;color:#667781;margin-bottom:8px">Accepted file types pdf, jpg, png up to 500 KB</div>`;
+    f.documents.forEach(d => {
+      const have = d.uploaded || d.on_record;
+      const tag = d.flag && !d.uploaded ? `<span class="tag t-req">Requested by officer</span>`
+                : have ? "" : d.required ? `<span class="tag t-req">Required</span>` : `<span class="tag t-opt">Optional</span>`;
+      const meta = d.uploaded ? esc(d.uploaded) : d.on_record ? "Available on your e-Seba record"
+                 : "Accept file in jpg, jpeg, pdf, png | Max 500";
+      let btns = "";
+      if (d.view) btns += `<a class="dbtn d-out" href="${d.view}" target="_blank">View</a>`;
+      if (d.can_upload) btns += `<label class="dbtn ${have ? "d-out" : "d-up"}">${have ? "Re-upload" : "Upload"}` +
+                                `<input type="file" hidden accept=".pdf,.jpg,.jpeg,.png" data-doc="${d.type}"></label>`;
+      h += `<div class="dcard ${have ? "ok" : ""} ${d.flag && !d.uploaded ? "flag" : ""}">` +
+           `<div class="dn">${have ? "✅ " : ""}${esc(d.label)}${tag}</div><div class="dm">${meta}</div>${btns}</div>`;
     });
-  });
-  h += `<div class="sec">Step 4 · Documents</div>`;
-  f.documents.forEach(d => {
-    let chip = d.uploaded ? `<span class="chip c-up">Uploaded</span>` : d.on_record ? `<span class="chip c-ok">On e-Seba record</span>`
-             : d.required ? `<span class="chip c-miss">Missing</span>` : `<span class="chip">Optional</span>`;
-    if (d.flag && !d.uploaded) chip = `<span class="chip c-miss">Requested by officer</span>`;
-    const view = d.view ? ` <a href="${d.view}" target="_blank" style="font-size:12px">view</a>` : "";
-    const up = d.can_upload ? `<label class="upl">Upload<input type="file" hidden data-doc="${d.type}"></label>` : "";
-    h += `<div class="drow"><span class="dl">${esc(d.label)}${d.required ? " *" : ""}${view}</span>${chip}${up}</div>`;
-  });
-  h += `<div class="sec">Declaration</div><div class="fld"><label>Office to which the application is sent</label><div class="ro">${esc(f.office)}</div></div>`;
-  if (f.editable) {
-    h += `<label class="decl"><input type="checkbox" id="decl"> ${esc(f.declaration)}</label>` +
-         `<div class="err" id="ferr">${esc(error || "")}</div>` +
-         `<button class="btn" id="fsubmit">${f.status === "returned" ? "Resubmit" : "Submit"}</button>`;
+    h += `</div></div><div class="box"><div class="bt">Declaration</div><div class="bb">` +
+         `<div class="ofld"><label>Office in which Application need to be proceed <span class="rq">*</span></label>` +
+         `<div class="ro">${esc(f.office)}</div></div>`;
+    if (f.editable) h += `<label class="decl" style="margin:4px 0 0"><input type="checkbox" id="decl"> ${esc(f.declaration)}</label>`;
+    h += `</div></div>`;
   }
+  h += `<div class="err" id="ferr">${esc(error || "")}</div><div class="nav">` +
+       (step > 1 ? `<button class="bk" id="fback">Back</button>` : "") +
+       (step < n ? `<button class="nx" id="fnext">Next</button>`
+                 : f.editable ? `<button class="nx" id="fsubmit">${f.status === "returned" ? "Resubmit" : "Submit"}</button>` : "") +
+       `</div>`;
   const body = document.getElementById("formBody"); body.innerHTML = h; body.scrollTop = 0;
+  body.querySelectorAll(".st.done").forEach(e => e.onclick = () => { keep(); step = +e.dataset.go; drawForm(); });
+  const bk = document.getElementById("fback"); if (bk) bk.onclick = () => { keep(); step--; drawForm(); };
+  const nx = document.getElementById("fnext");
+  if (nx) nx.onclick = () => {
+    keep();
+    const miss = f.sections.filter(s => s.step === step).flatMap(s => s.fields)
+                  .find(x => x.editable && !String(vals[x.key] ?? x.value ?? "").trim());
+    if (miss) { document.getElementById("ferr").textContent = "Please fill in: " + miss.label + "."; return; }
+    step++; drawForm();
+  };
   body.querySelectorAll("input[type=file]").forEach(inp => inp.onchange = async () => {
     const fd = new FormData(); fd.append("doc_type", inp.dataset.doc); fd.append("file", inp.files[0]);
-    const values = collect();
     const r = await fetch(`/assist/form/${currentApp}/upload`, {method: "POST", body: fd}); const d = await r.json();
-    if (d.form) { drawForm(d.form); restore(values); }
+    if (d.form) { F = d.form; drawForm(); }
   });
   const sb = document.getElementById("fsubmit");
   if (sb) sb.onclick = async () => {
     sb.disabled = true;
-    const r = await post(`/assist/form/${currentApp}/submit`, {values: collect(), declared: document.getElementById("decl").checked});
+    const values = {}; f.sections.forEach(s => s.fields.forEach(x => { if (x.editable) values[x.key] = vals[x.key] ?? x.value ?? ""; }));
+    const r = await post(`/assist/form/${currentApp}/submit`, {values, declared: document.getElementById("decl").checked});
     const d = await r.json(); sb.disabled = false;
-    if (d.ok) { closeSheets(); poll(); } else { const v = collect(); drawForm(d.form, d.msg); restore(v); }
+    if (d.ok) { closeSheets(); vals = {}; poll(); }
+    else { F = d.form;
+      const s = F.sections.find(x => x.fields.some(y => d.msg.includes(y.label)));
+      if (s) step = s.step; drawForm(d.msg); }
   };
 }
-function collect() { const v = {}; document.querySelectorAll("#formBody [data-k]").forEach(e => v[e.dataset.k] = e.value); return v; }
-function restore(v) { document.querySelectorAll("#formBody [data-k]").forEach(e => { if (v[e.dataset.k]) e.value = v[e.dataset.k]; }); }
 
 /* controls */
 function showInfo() {
@@ -265,7 +341,7 @@ function showInfo() {
      `Not registered. Demo Aadhaar for registration: <code>${a}</code> (the OTP is shown in the chat).`);
   document.getElementById("meta").textContent = "Chat with " + o.textContent;
 }
-function resetView() { lastId = 0; seen.clear(); closeSheets();
+function resetView() { vals = {}; lastId = 0; seen.clear(); closeSheets();
   chat.innerHTML = '<div class="empty">No messages yet. Tap "Send Hi" on the left, or type Hi.</div>'; showInfo(); poll(); }
 sel.onchange = () => { wa = sel.value; resetView(); };
 document.getElementById("hi").onclick = () => reply("Hi", null);

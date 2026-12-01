@@ -80,7 +80,7 @@
         {% for d in view.documents %}
         <label class="chk"><input type="checkbox" name="docs" value="{{ d.type }}"> {{ d.label }}</label>
         {% endfor %}
-        {% for s in view.sections[2:] %}{% for f in s.fields if f.key != "epic" %}
+        {% for s in view.sections %}{% for f in s.fields if f.input %}
         <label class="chk"><input type="checkbox" name="fields" value="{{ f.key }}"> {{ f.label }}</label>
         {% endfor %}{% endfor %}
         <button class="approve" name="action" value="approve">Approve and issue certificate</button>
