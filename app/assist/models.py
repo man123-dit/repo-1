@@ -73,3 +73,19 @@ class AssistEvent(db.Model):
     actor = db.Column(db.String(40))
     note = db.Column(db.Text)
     at = db.Column(db.DateTime, default=now)
+
+
+class EsebaApiLog(db.Model):
+    """Persists every e-Seba API request/response (SQLite locally, PostgreSQL on staging)."""
+    __tablename__ = "eseba_api_logs"
+    id = db.Column(db.Integer, primary_key=True)
+    application_no = db.Column(db.String(30), index=True)
+    service_code = db.Column(db.String(10))
+    step = db.Column(db.String(40), index=True)         # otp, regis, address, details, attachment, submit, status
+    method = db.Column(db.String(10))
+    endpoint = db.Column(db.String(200))
+    http_status = db.Column(db.Integer)
+    ok = db.Column(db.Boolean, default=False)
+    request_payload = db.Column(db.JSON)
+    response_payload = db.Column(db.JSON)
+    created_at = db.Column(db.DateTime, default=now)

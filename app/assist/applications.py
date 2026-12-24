@@ -15,8 +15,9 @@ from ..eseba_models import (EsApplicationSubmission, EsAttachment, EsCertificate
 from ..extensions import db
 from ..models import CitizenDocument, EsebaRegistration, ExistingCertificate
 from ..services import certificate as cert_draw
+from ..services import eseba_client as eseba_api
 from . import catalog
-from .models import AssistApplication, AssistDocument, AssistEvent
+from .models import AssistApplication, AssistDocument, AssistEvent, EsebaApiLog
 
 # Domicile uses the Permanent Resident wording with its own title
 cert_draw.TITLES.setdefault("DOM", "DOMICILE CERTIFICATE")
@@ -134,57 +135,153 @@ def new_draft(es: EsCitizen, wa_id: str, service_code: str) -> AssistApplication
 
 
 def required_docs(service_code: str, age) -> list[str]:
-    docs = list(catalog.REQUIRED_DOCS[service_code])
-    if "voter_id" in docs and (age or 0) < 18:
-        docs.remove("voter_id")
-    return docs
+    return list(catalog.REQUIRED_DOCS[service_code])
+
+
+def _master_options():
+    from ..mock_eseba.models import MockCircle, MockDistrict, MockOffice, MockSubDivision
+    dists = [{"value": str(d.id), "label": d.name}
+             for d in MockDistrict.query.filter_by(is_active=True).order_by(MockDistrict.name).all()]
+    subs = [{"value": str(s.id), "label": s.name, "district_id": str(s.district_id)}
+            for s in MockSubDivision.query.filter_by(is_active=True).order_by(MockSubDivision.name).all()]
+    circles = [{"value": str(c.id), "label": c.name, "subdivision_id": str(c.subdivision_id)}
+               for c in MockCircle.query.filter_by(is_active=True).order_by(MockCircle.name).all()]
+    offices = [{"value": str(o.id), "label": o.name}
+               for o in MockOffice.query.filter_by(is_active=True).order_by(MockOffice.name).all()]
+    if not dists:
+        dists = [{"value": str(d.district_id), "label": d.district_name} for d in EsDistrict.query.all()]
+    if not subs:
+        subs = [{"value": str(s.subdivision_id), "label": s.subdivision_name, "district_id": str(s.district_id)}
+                for s in EsSubdivision.query.all()]
+    if not circles:
+        circles = [{"value": "31", "label": "Senapati", "subdivision_id": "18"}]
+    if not offices:
+        offices = [{"value": "30", "label": "SDO Senapati"}]
+    return dists, subs, circles, offices
+
+
+def _to_bool(val, default: bool = False) -> bool:
+    if val is None or val == "":
+        return default
+    if isinstance(val, bool):
+        return val
+    return str(val).strip().lower() in ("true", "yes", "1", "on")
+
+
+def _is_visible(fdef: dict, values: dict) -> bool:
+    dep = fdef.get("depends_on")
+    if not dep:
+        return True
+    cur = values.get(dep["field"], "")
+    if "values" in dep:
+        return str(cur).strip() in [str(x) for x in dep["values"]]
+    if isinstance(dep.get("value"), bool):
+        return _to_bool(cur) is dep["value"]
+    return str(cur).strip() == str(dep["value"])
 
 
 def form_view(app: AssistApplication) -> dict:
-    """Everything the form card shows; editable=True marks the fields the citizen fills in."""
+    """Everything the form card shows; aligns Steps 1-4 with e-Seba /api/ui/schema/{2,3}."""
     es = EsCitizen.query.filter_by(manipur_citizen_id=app.citizen_id).first()
     p = profile(es)
     f = app.form or {}
     editable = app.status in ("draft", "returned")
     returned_fields = app.returned_fields or []
-    fld = lambda key, label, value, edit=False, kind="text", options=None: {  # noqa: E731
+    dists, subs, circles, offices = _master_options()
+    fld = lambda key, label, value, edit=False, kind="text", options=None, req=True, depends_on=None: {  # noqa: E731
         "key": key, "label": label, "value": value, "editable": editable and edit
         and (app.status == "draft" or key in returned_fields), "type": kind, "options": options or [], "input": edit,
-        "flag": key in returned_fields}
-    # Layout follows the e-Seba portal form: Personal → Address → Domicile/Income → Attachment details.
+        "required": req, "depends_on": depends_on, "flag": key in returned_fields}
+
     svc = app.service_code
     inc = svc == "INC"
-    salutation = "Mr." if p["gender"] == "Male" else "Ms." if p["gender"] == "Female" else "None"
-    personal = [fld("salutation", "Salutation", salutation),
-                fld("name", "Applicant Name (Income Holder Name)" if inc else "Applicant Name", p["name"]),
-                fld("relationship", "Relationship with Applicant", "Father"),
-                fld("father", "Father's Name", p["father"]),
-                fld("gender", "Gender", p["gender"]),
-                fld("mobile", "Mobile No", "******" + p["mobile"][-4:]),
-                fld("submitted_by", "Application Submitted by", "Self")]
-    if inc:
-        personal.append(fld("dob", "Date of Birth", p["dob"]))
-    address = [fld("district", "District", p["district"]), fld("sub", "Sub-Division", p["subdivision"]),
-               fld("locality", "Address / Locality", p["locality"]), fld("house", "House / Door No", p["house_no"]),
-               fld("pin", "Pin Code", p["pincode"]), fld("po", "Post Office", p["po"]),
-               fld("ps", "Police Station", p["ps"])]
-    purposes = catalog.PURPOSES[svc]
+    salutation = f.get("salutation") or ("Mr." if p["gender"] == "Male" else "Ms." if p["gender"] == "Female" else "None")
+    rel_opts = ["Father", "Mother", "Husband", "Son", "Daughter"] if inc else ["Father", "Mother", "Husband"]
+
+    personal = [
+        fld("salutation", "Salutation", salutation, True, "select",
+            ["Mr.", "Mrs.", "Shri.", "Smt.", "Dr.", "Miss.", "Km.", "None"]),
+        fld("name", "Applicant Name (Income Holder Name)" if inc else "Applicant Name", f.get("name") or p["name"], True),
+        fld("relationshipWithApplicant", "Relationship with Applicant", f.get("relationshipWithApplicant") or "Father", True, "select", rel_opts),
+        fld("relationshipName", "Father's / Mother's / Husband's Name", f.get("relationshipName") or p["father"], True),
+        fld("gender", "Gender", f.get("gender") or p["gender"], True, "select", ["Male", "Female", "Transgender", "Other"]),
+        fld("mobile", "Mobile No", "******" + p["mobile"][-4:]),
+        fld("submittedBy", "Application Submitted by", f.get("submittedBy") or "Self", True, "select",
+            ["Brother", "Sister", "Father", "Mother", "Husband", "Self"]),
+        fld("email", "Email ID", f.get("email") or f"{app.citizen_id.lower()}@example.com", True),
+        fld("issuingAuthority", "Specify Issuing Authority", f.get("issuingAuthority") or "", True, req=False),
+    ]
+
+    address = [
+        fld("presentDistrictId", "District", str(f.get("presentDistrictId") or p["district_id"] or "5"), True, "select", dists),
+        fld("presentSubdivisionId", "Sub Division", str(f.get("presentSubdivisionId") or p["subdivision_id"] or "18"), True, "select", subs),
+        fld("presentCircle", "Circle", str(f.get("presentCircle") or "31"), True, "select", circles),
+        fld("presentLocality", "Address / Locality", f.get("presentLocality") or p["locality"], True),
+        fld("presentHouseNo", "House / Door No", f.get("presentHouseNo") or p["house_no"], True, req=False),
+        fld("presentPincode", "Pin Code", f.get("presentPincode") or p["pincode"], True, "number"),
+        fld("presentPo", "Post Office", f.get("presentPo") or p["po"], True),
+        fld("presentPs", "Police Station", f.get("presentPs") or p["ps"], True),
+    ]
+
     sections = [{"step": 1, "title": "Personal Details", "fields": personal},
-                {"step": 2, "title": "Permanent Address", "fields": address}]
+                {"step": 2, "title": "Address Details", "fields": address}]
     if inc:
         sections.append({"step": 3, "title": "Occupation Details", "fields": [
-            fld("purpose", "Reason for Income Certificate", f.get("purpose", ""), True, "select", purposes),
-            fld("occupation", "Occupation of Applicant", f.get("occupation", ""), True),
-            fld("income", "Yearly Income from Occupation (Digits Only)", f.get("income", ""), True, "number")]})
+            fld("purpose", "Reason for Income Certificate", f.get("purpose", ""), True),
+            fld("occupation", "Occupation of Applicant", f.get("occupation", ""), True, req=False),
+            fld("income", "Yearly Income from Occupation (Digits Only)", f.get("income", ""), True, "number"),
+            fld("otherIncome", "Is any Income from other sources?", f.get("otherIncome", "No"), True, "select", ["No", "Yes"]),
+            fld("otherIncomeDetail", "Other Source of Yearly Income", f.get("otherIncomeDetail", ""), True, req=True,
+                depends_on={"field": "otherIncome", "value": "Yes"}),
+            fld("otherIncomeSource", "Yearly Income (Digits Only)", f.get("otherIncomeSource", ""), True, "number", req=True,
+                depends_on={"field": "otherIncome", "value": "Yes"})]})
+        sections.append({"step": 3, "title": "Employer Details", "fields": [
+            fld("employerName", "Employer Name", f.get("employerName", ""), True, req=False),
+            fld("employerAddress", "Employer Address", f.get("employerAddress", ""), True, req=False),
+            fld("employerMobileNo", "Employer Mobile No", f.get("employerMobileNo", ""), True, "number", req=False)]})
     else:
         kind = "Domicile" if svc == "DOM" else "Permanent Resident"
-        sections.append({"step": 3, "title": f"{kind} Details", "fields": [
-            fld("epic", "EPIC No. (if issued)", p["epic"]),
-            fld("serial_no", "Serial Number in Electoral Roll", f.get("serial_no", ""), True),
-            fld("purpose", f"Purpose of {kind} Certificate", f.get("purpose", ""), True, "select", purposes)]})
-        sections.append({"step": 3, "title": "Birth Details", "fields": [
-            fld("dob", "Date of Birth", p["dob"]),
-            fld("birth_place", "Place of Birth", f.get("birth_place", ""), True, "select", ["Manipur", "Other"])]})
+        if svc == "DOM":
+            sections.append({"step": 3, "title": "Domicile Details", "fields": [
+                fld("epic", "EPIC No. (if issued)", f.get("epic") or p["epic"], True, req=False),
+                fld("serial_no", "Serial Number in Electoral Roll", f.get("serial_no", ""), True, "number", req=False),
+                fld("issuedBefore", "Is Domicile earlier issued to Applicant?", _to_bool(f.get("issuedBefore"), False), True, "checkbox", req=False),
+                fld("purpose", "Purpose of Domicile Certificate", f.get("purpose", ""), True),
+                fld("domicileType", "Type of Domicile Certificate by", f.get("domicileType", "Birth"), True, "select", ["Birth", "Residence"])]})
+            sections.append({"step": 3, "title": "Birth Details", "fields": [
+                fld("dob", "Date of Birth", p["dob"]),
+                fld("birth_place", "Place of Birth", f.get("birth_place", "Manipur"), True, "select", ["Manipur", "Other"]),
+                fld("districtId", "District", str(f.get("districtId") or p["district_id"] or "5"), True, "select", dists, req=True,
+                    depends_on={"field": "birth_place", "value": "Manipur"}),
+                fld("otherPlace", "Other Place of Birth", f.get("otherPlace", ""), True, req=False,
+                    depends_on={"field": "birth_place", "value": "Other"})]})
+            sections.append({"step": 3, "title": "Residence Details", "fields": [
+                fld("residingDate", "Residing Since", f.get("residingDate") or "2010-01-01", True, "date"),
+                fld("stayingDuration", "Total Period of Stay in years", f.get("stayingDuration") or "10", True, "number"),
+                fld("ownerOfProperty", "Ownership of Immovable Property in Manipur", _to_bool(f.get("ownerOfProperty"), False), True, "checkbox", req=False),
+                fld("propertyDetail", "Property Details and others proof/details including Symbol", f.get("propertyDetail", ""), True, req=True,
+                    depends_on={"field": "ownerOfProperty", "value": True}),
+                fld("residingDuration", "Continuous Residence in Manipur for the last 10 years", _to_bool(f.get("residingDuration"), True), True, "checkbox", req=False)]})
+            sections.append({"step": 3, "title": "Education Details", "fields": [
+                fld("education", "Are you Educated?", _to_bool(f.get("education"), False), True, "checkbox", req=False),
+                fld("examName", "Name of Examination", f.get("examName", ""), True,
+                    depends_on={"field": "education", "value": True}),
+                fld("boardUniversity", "Name", f.get("boardUniversity", ""), True,
+                    depends_on={"field": "education", "value": True}),
+                fld("certificateNo", "Certificate No.", f.get("certificateNo", ""), True,
+                    depends_on={"field": "education", "value": True}),
+                fld("subjectName", "Subjects", f.get("subjectName", ""), True,
+                    depends_on={"field": "education", "value": True}),
+                fld("yearOfPassing", "Year of Passing", f.get("yearOfPassing", ""), True, "number",
+                    depends_on={"field": "education", "value": True})]})
+        else:
+            sections.append({"step": 3, "title": f"{kind} Details", "fields": [
+                fld("epic", "EPIC No. (if issued)", f.get("epic") or p["epic"], True, req=False),
+                fld("serial_no", "Serial Number in Electoral Roll", f.get("serial_no", ""), True),
+                fld("purpose", f"Purpose of {kind} Certificate", f.get("purpose", ""), True)]})
+            sections.append({"step": 3, "title": "Birth Details", "fields": [
+                fld("dob", "Date of Birth", p["dob"]),
+                fld("birth_place", "Place of Birth", f.get("birth_place", "Manipur"), True, "select", ["Manipur", "Other"])]})
     step3 = "Income Details" if inc else ("Domicile Details" if svc == "DOM" else "PRC Details")
     uploaded = {d.doc_type: d for d in AssistDocument.query.filter_by(application_no=app.application_no)}
     docs = []
@@ -198,6 +295,8 @@ def form_view(app: AssistApplication) -> dict:
     service = catalog.ALL_SERVICES[app.service_code]["title"]
     return {"application_no": app.application_no, "service": service, "status": app.status,
             "status_label": STATUS_LABELS[app.status], "editable": editable, "office": app.office,
+            "office_id": str(f.get("officeId") or current_app.config.get("ESEBA_DEFAULT_OFFICE_ID", 30)),
+            "offices": offices,
             "remark": app.officer_remark if app.status == "returned" else None,
             "steps": ["Personal Details", "Address Details", step3, "Attachment Details"],
             "sections": sections,
@@ -222,15 +321,28 @@ def submit(app: AssistApplication, values: dict, declared: bool) -> tuple[bool, 
         return False, "This application has already been submitted."
     view = form_view(app)
     form = dict(app.form or {})
+    if values.get("officeId"):
+        form["officeId"] = str(values["officeId"]).strip()
+    merged = {**form, **values}
     for sec in view["sections"]:
         for fdef in sec["fields"]:
             if fdef["editable"]:
+                if not _is_visible(fdef, merged):
+                    continue
+                if fdef["type"] == "checkbox":
+                    form[fdef["key"]] = _to_bool(values.get(fdef["key"]))
+                    continue
                 v = str(values.get(fdef["key"]) or "").strip()
                 if not v:
+                    if not fdef.get("required", True):
+                        continue
                     return False, f"Please fill in: {fdef['label']}."
                 if fdef["type"] == "number" and not v.replace(",", "").isdigit():
                     return False, f"{fdef['label']} must be a number."
                 form[fdef["key"]] = v.replace(",", "") if fdef["type"] == "number" else v
+    sal_gender = {"Mr.": "Male", "Shri.": "Male", "Mrs.": "Female", "Smt.": "Female", "Miss.": "Female", "Km.": "Female"}
+    if form.get("salutation") in sal_gender:
+        form["gender"] = sal_gender[form["salutation"]]
     missing = [d["label"] for d in view["documents"] if d["required"] and not (d["uploaded"] or d["on_record"])]
     if app.status == "returned":
         missing += [d["label"] for d in view["documents"] if d["flag"] and not d["uploaded"]]
@@ -244,12 +356,164 @@ def submit(app: AssistApplication, values: dict, declared: bool) -> tuple[bool, 
     app.form, app.status, app.submissions = form, "under_review", (app.submissions or 0) + 1
     app.submitted_at, app.returned_docs, app.returned_fields = datetime.utcnow(), [], []
     _write_eseba_submission(app, es)
+    db.session.commit()  # Release SQLite write lock before outbound HTTP call (safe on Postgres too)
+    if current_app.config.get("ESEBA_API_ENABLED"):
+        try:
+            remote = submit_to_eseba_api(app, es, declared=declared)
+            form = dict(app.form or {})
+            form["eseba_asid"] = remote["asid"]
+            form["eseba_application_no"] = remote["application_no"]
+            form["eseba_office_name"] = remote.get("office_name") or app.office
+            form["eseba_status"] = remote["status"]
+            form["eseba_progress"] = remote["progress"]
+            app.form = form
+            app.es_app_submission_id = remote["asid"]
+            db.session.add(AssistEvent(
+                application_no=app.application_no,
+                event="eseba_api_submitted",
+                actor="system",
+                note=f"e-Seba API ApplicationNo: {remote['application_no']} (asid={remote['asid']})",
+            ))
+        except eseba_api.EsebaApiError as exc:
+            db.session.add(AssistEvent(
+                application_no=app.application_no,
+                event="eseba_api_error",
+                actor="system",
+                note=str(exc),
+            ))
     app.ack_token = app.ack_token or secrets.token_urlsafe(16)
     app.ack_pdf = acknowledgement_pdf(app, es)
     db.session.add(AssistEvent(application_no=app.application_no, event="resubmitted" if resubmission else "submitted",
                                actor="citizen", note="Submitted on WhatsApp"))
     db.session.commit()
     return True, "resubmitted" if resubmission else "submitted"
+
+
+def _log_api_call(app_no: str, service_code: str):
+    def _writer(step, method, endpoint, http_status, ok, request_payload=None, response_payload=None):
+        # Trim giant nested EF Core payloads from regis/attachment if huge, keeping summary keys
+        safe_resp = response_payload
+        if isinstance(response_payload, dict) and isinstance(response_payload.get("data"), dict):
+            d = response_payload["data"]
+            if "Citizen" in d or "Service" in d or "AppSubmission" in d:
+                safe_resp = {
+                    **response_payload,
+                    "data": {k: v for k, v in d.items() if k not in ("Citizen", "Service", "SubmissionProcesses", "AppSubmission")},
+                }
+        db.session.add(EsebaApiLog(
+            application_no=app_no,
+            service_code=service_code,
+            step=step,
+            method=method,
+            endpoint=endpoint,
+            http_status=http_status,
+            ok=ok,
+            request_payload=request_payload if isinstance(request_payload, (dict, list)) else None,
+            response_payload=safe_resp if isinstance(safe_resp, (dict, list)) else None,
+        ))
+        db.session.commit()  # Commit immediately to release SQLite write lock before next HTTP call
+    return _writer
+
+
+def submit_to_eseba_api(app: AssistApplication, es: EsCitizen, declared: bool = True,
+                        token: str | None = None, client: eseba_api.EsebaClient | None = None) -> dict:
+    """Push an /assist application to the configured e-Seba API (mock, staging, or live production)."""
+    svc_id = eseba_api.SERVICE_ID_MAP.get(app.service_code)
+    if not svc_id:
+        raise eseba_api.EsebaApiError(f"Unsupported service code for e-Seba API: {app.service_code}")
+    client = client or eseba_api.EsebaClient(on_log=_log_api_call(app.application_no, app.service_code))
+    if client.on_log is None:
+        client.on_log = _log_api_call(app.application_no, app.service_code)
+    form = dict(app.form or {})
+    phone = (es.mobile_number or "")[-10:]
+    progress = []
+
+    # Acquire JWT via OTP if caller did not pass one (works automatically against local mock)
+    if not token:
+        _, mock_otp = client.send_otp(phone)
+        if not mock_otp:
+            raise eseba_api.EsebaApiError("JWT token required for live e-Seba API submission.")
+        login = client.verify_otp(phone, mock_otp)
+        token = (login.get("data") or {}).get("token")
+        if not token:
+            raise eseba_api.EsebaApiError(f"Failed to obtain JWT token: {login.get('msg')}")
+
+    # Step 1: Personal details (regis)
+    reg_payload = eseba_api.build_regis_payload(es, form)
+    reg_res = client.save_regis(svc_id, token, reg_payload, asid=form.get("eseba_asid"))
+    asid = (reg_res.get("data") or {}).get("AppSubmissionId")
+    if not asid:
+        raise eseba_api.EsebaApiError(f"regis did not return AppSubmissionId: {reg_res}")
+    progress.append({"step": "Personal Details", "ok": True})
+
+    # Step 2: Address details
+    circle_id = current_app.config.get("ESEBA_DEFAULT_CIRCLE_ID", 31)
+    client.save_address(svc_id, token, asid, eseba_api.build_address_payload(es, form, default_circle_id=circle_id))
+    progress.append({"step": "Address Details", "ok": True})
+
+    # Step 3: Service-specific details
+    if app.service_code == "DOM":
+        client.save_domicile_details(svc_id, token, asid, eseba_api.build_domicile_payload(es, form))
+        progress.append({"step": "Domicile Details", "ok": True})
+    elif app.service_code == "INC":
+        client.save_income_details(svc_id, token, asid, eseba_api.build_income_payload(form))
+        progress.append({"step": "Income Details", "ok": True})
+    elif app.service_code == "PRC":
+        client.save_prc_details(svc_id, token, asid, eseba_api.build_prc_payload(es, form))
+        progress.append({"step": "PRC Details", "ok": True})
+
+    # Step 4: Upload any attached documents
+    uploaded_refs = {}
+    uploaded_count = 0
+    for d in AssistDocument.query.filter_by(application_no=app.application_no):
+        api_doc_type = eseba_api.DOC_TYPE_MAP.get(d.doc_type, "otherDoc1")
+        api_doc_name = eseba_api.DOC_NAME_MAP.get(api_doc_type, api_doc_type)
+        up = client.upload_attachment(
+            svc_id, token, asid, api_doc_type, api_doc_name, d.file_name, d.data, d.mimetype
+        )
+        if up.get("success") or up.get("status"):
+            uploaded_data = up.get("data") or {}
+            file_path = uploaded_data.get("FilePath") or uploaded_data.get("fileUrl") or uploaded_data.get("FileName") or uploaded_data.get("fileName", d.file_name)
+            file_name = uploaded_data.get("FileName") or uploaded_data.get("fileName") or d.file_name
+            uploaded_refs[api_doc_type] = file_path
+            uploaded_refs[f"{api_doc_type}_name"] = file_name
+            uploaded_count += 1
+    progress.append({"step": f"Documents ({uploaded_count} uploaded)", "ok": True})
+
+    # Step 5: Final submission
+    office_id = int(form.get("officeId") or current_app.config.get("ESEBA_DEFAULT_OFFICE_ID", 30))
+    sub_res = client.submit_revenue_application(
+        svc_id, token, asid, eseba_api.build_submit_payload(office_id, declared, uploaded_refs)
+    )
+    sub_data = sub_res.get("data") or {}
+    progress.append({"step": "Final Submission", "ok": True})
+    return {
+        "asid": asid,
+        "application_no": sub_data.get("ApplicationNo") or app.application_no,
+        "status": sub_data.get("Status") or "Submitted",
+        "office_name": sub_data.get("OfficeName") or app.office,
+        "date_of_submission": sub_data.get("DateOfSubmission") or "",
+        "progress": progress,
+        "response": sub_res,
+    }
+
+
+def check_remote_status(app: AssistApplication, client: eseba_api.EsebaClient | None = None) -> dict:
+    """Query the real/mock e-Seba check-application endpoint for this application and log it."""
+    remote_no = (app.form or {}).get("eseba_application_no") or app.application_no
+    client = client or eseba_api.EsebaClient(on_log=_log_api_call(app.application_no, app.service_code))
+    if client.on_log is None:
+        client.on_log = _log_api_call(app.application_no, app.service_code)
+    res = client.check_application(remote_no)
+    db.session.commit()
+    return res
+
+
+def fetch_remote_pdf(app: AssistApplication, client: eseba_api.EsebaClient | None = None) -> dict:
+    """Query the real/mock e-Seba Get-Pdf endpoint for this application."""
+    remote_no = (app.form or {}).get("eseba_application_no") or app.application_no
+    client = client or eseba_api.EsebaClient()
+    return client.get_signed_pdf(remote_no)
 
 
 def _write_eseba_submission(app: AssistApplication, es: EsCitizen):

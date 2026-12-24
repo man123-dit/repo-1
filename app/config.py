@@ -38,3 +38,10 @@ class Config:
     # Public address of this app: http://localhost:5000 locally, the ngrok / VS Code URL with Meta
     PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "http://localhost:5000").rstrip("/")
     CERT_DIR = os.getenv("CERT_DIR", "certificates")
+
+    # Real (or mock) e-Seba Manipur Department API integration
+    ESEBA_API_ENABLED = os.getenv("ESEBA_API_ENABLED", "false").lower() == "true"
+    ESEBA_BASE_URL = os.getenv("ESEBA_BASE_URL", "https://esebadepartment.mn.gov.in").rstrip("/")
+    ESEBA_API_TIMEOUT = int(os.getenv("ESEBA_API_TIMEOUT", "15"))
+    ESEBA_DEFAULT_OFFICE_ID = int(os.getenv("ESEBA_DEFAULT_OFFICE_ID", "30"))
+    ESEBA_DEFAULT_CIRCLE_ID = int(os.getenv("ESEBA_DEFAULT_CIRCLE_ID", "31"))

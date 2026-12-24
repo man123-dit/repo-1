@@ -222,7 +222,6 @@ def show_services(wa, st, cat):
 
 
 def choose_service(wa, st, es, sid):
-    sid = "PRC" if sid == "DOM" else sid          # Domicile and PRC are one certificate
     svc = catalog.ALL_SERVICES[sid]
     if not svc["form"]:
         _set(st, "MENU")
@@ -257,13 +256,21 @@ def after_submit(app: AssistApplication, outcome: str):
     st = _state(app.wa_id)
     _set(st, "MENU")
     svc = catalog.ALL_SERVICES[app.service_code]["title"]
+    f = app.form or {}
+    shown_no = f.get("eseba_application_no") or app.application_no
+    shown_office = f.get("eseba_office_name") or app.office
+    progress = f.get("eseba_progress") or []
+    progress_block = ""
+    if progress:
+        lines = [f"{'✓' if p.get('ok') else '•'} {p.get('step')}" for p in progress]
+        progress_block = "\n\n*e-Seba API Progress*\n" + "\n".join(lines)
     if outcome == "resubmitted":
-        text(app.wa_id, f"Thank you. Your updated application *{app.application_no}* for {svc} has been resubmitted "
-                        f"to {app.office} and is under review. We will update you here shortly.")
+        text(app.wa_id, f"Thank you. Your updated application *{shown_no}* for {svc} has been resubmitted "
+                        f"to {shown_office} and is under review.{progress_block}")
     else:
-        text(app.wa_id, f"Thank you for your application. Your application number is *{app.application_no}* "
-                        f"({svc}).\n\nYour application has been sent to {app.office} and is under review. "
-                        "We will update you here on WhatsApp shortly.")
+        text(app.wa_id, f"Thank you for your application. Your application number is *{shown_no}* "
+                        f"({svc}).\n\nSent to: {shown_office}\nStatus: *{f.get('eseba_status') or 'Under review'}*"
+                        f"{progress_block}\n\nReply *STATUS* anytime to check live updates.")
     post(app.wa_id, "document", link=f"/assist/files/ack/{app.ack_token}.pdf",
          filename=f"Acknowledgement_{app.application_no.replace('/', '_')}.pdf",
          text="Acknowledgement receipt")
@@ -298,14 +305,33 @@ def notify_issued(app: AssistApplication):
 
 
 def show_status(wa, es):
+    from flask import current_app
+    from ..services import eseba_client as eseba_api
+
     rows = (AssistApplication.query.filter(AssistApplication.citizen_id == es.manipur_citizen_id,
                                            AssistApplication.status != "draft")
             .order_by(AssistApplication.created_at.desc()).limit(5).all())
     if not rows:
         return buttons(wa, "You have no applications submitted on WhatsApp yet.",
                        [{"id": "APPLY_YES", "title": "Apply for a service"}])
-    lines = [f"• *{a.application_no}* – {catalog.ALL_SERVICES[a.service_code]['title']}: "
-             f"{apps.STATUS_LABELS[a.status]}" for a in rows]
+    lines = []
+    for a in rows:
+        f = a.form or {}
+        shown_no = f.get("eseba_application_no") or a.application_no
+        label = apps.STATUS_LABELS[a.status]
+        extra = ""
+        if current_app.config.get("ESEBA_API_ENABLED") and f.get("eseba_application_no"):
+            try:
+                norm = eseba_api.normalize_status_response(apps.check_remote_status(a))
+                if norm:
+                    label = norm["status"] or label
+                    if norm.get("notes"):
+                        extra = f"\n   _{norm['notes']}_"
+            except eseba_api.EsebaApiError:
+                pass
+        steps = f.get("eseba_progress") or []
+        done_steps = f" ({sum(1 for s in steps if s.get('ok'))}/{len(steps)} steps)" if steps else ""
+        lines.append(f"• *{shown_no}* – {catalog.ALL_SERVICES[a.service_code]['title']}: {label}{done_steps}{extra}")
     items = [{"id": f"UPD:{a.application_no}", "title": f"Update {a.application_no}"}
              for a in rows if a.status == "returned"][:2]
     return buttons(wa, "*Your applications*\n" + "\n".join(lines), items + [{"id": "APPLY_MORE", "title": "Apply for a service"}])

@@ -17,6 +17,7 @@ def create_app(config_class=Config):
     from . import models  # noqa: F401  (registers the tables)
     from . import eseba_models  # noqa: F401  (e-Seba source tables)
     from .assist import models as assist_models  # noqa: F401  (Citizen Services tables)
+    from .mock_eseba import models as mock_eseba_models  # noqa: F401  (mock e-Seba API tables)
     from .api.health import bp as health_bp
     from .api.webhook import bp as webhook_bp
     from .api.webhook_twilio import bp as webhook_twilio_bp
@@ -27,6 +28,7 @@ def create_app(config_class=Config):
     from .api.simulator import bp as simulator_bp
     from .api.data import bp as data_bp
     from .assist.routes import bp as assist_bp
+    from .mock_eseba.routes import bp as mock_eseba_bp
 
     app.register_blueprint(health_bp)
     app.register_blueprint(webhook_bp)
@@ -38,6 +40,7 @@ def create_app(config_class=Config):
     app.register_blueprint(simulator_bp)
     app.register_blueprint(data_bp)
     app.register_blueprint(assist_bp)
+    app.register_blueprint(mock_eseba_bp)
 
     @app.get("/")
     def index():
