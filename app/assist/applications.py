@@ -428,15 +428,26 @@ def submit_to_eseba_api(app: AssistApplication, es: EsCitizen, declared: bool = 
     phone = (es.mobile_number or "")[-10:]
     progress = []
 
-    # Acquire JWT via OTP if caller did not pass one (works automatically against local mock)
+    # Acquire JWT if caller did not pass one:
+    #   1. If ESEBA_TEST_USERNAME & ESEBA_TEST_PASSWORD are set, use POST /api/Citizens/login (staging)
+    #   2. Otherwise fall back to OTP flow (works automatically against local mock via X-Mock-Otp)
     if not token:
-        _, mock_otp = client.send_otp(phone)
-        if not mock_otp:
-            raise eseba_api.EsebaApiError("JWT token required for live e-Seba API submission.")
-        login = client.verify_otp(phone, mock_otp)
-        token = (login.get("data") or {}).get("token")
-        if not token:
-            raise eseba_api.EsebaApiError(f"Failed to obtain JWT token: {login.get('msg')}")
+        test_user = current_app.config.get("ESEBA_TEST_USERNAME")
+        test_pass = current_app.config.get("ESEBA_TEST_PASSWORD")
+        if test_user and test_pass:
+            login = client.login_password(test_user, test_pass)
+            token = (login.get("data") or {}).get("token")
+            if not token:
+                raise eseba_api.EsebaApiError(f"Failed to obtain JWT token from login: {login.get('msg')}")
+            progress.append({"step": "Login (JWT)", "ok": True})
+        else:
+            _, mock_otp = client.send_otp(phone)
+            if not mock_otp:
+                raise eseba_api.EsebaApiError("JWT token required for live e-Seba API submission.")
+            login = client.verify_otp(phone, mock_otp)
+            token = (login.get("data") or {}).get("token")
+            if not token:
+                raise eseba_api.EsebaApiError(f"Failed to obtain JWT token: {login.get('msg')}")
 
     # Step 1: Personal details (regis)
     reg_payload = eseba_api.build_regis_payload(es, form)

@@ -116,6 +116,34 @@ class EsebaClient:
         return self._request("POST", "/api/Citizens/login/verify-otp",
                              json={"phoneNumber": phone_number, "otp": otp}, headers=self._headers())
 
+    def login_password(self, username: str, password: str) -> dict:
+        """Authenticate via username/password on staging (POST /api/Citizens/login)."""
+        url = f"{self.base_url}/api/Citizens/login"
+        safe_req = {"username": username, "password": "<REDACTED>"}
+        try:
+            resp = self.session.post(url, json={"username": username, "password": password},
+                                     headers=self._headers(), timeout=self.timeout)
+        except requests.RequestException as exc:
+            self._emit_log("login", "POST", "/api/Citizens/login", None, False, safe_req, {"error": str(exc)})
+            raise EsebaApiError(f"e-Seba login request failed: {exc}") from exc
+        try:
+            data = resp.json()
+        except ValueError as exc:
+            self._emit_log("login", "POST", "/api/Citizens/login", resp.status_code, False, safe_req,
+                           {"error": "non-json"})
+            raise EsebaApiError(f"Non-JSON response ({resp.status_code}) from /api/Citizens/login") from exc
+        safe_data = dict(data)
+        if isinstance(safe_data.get("data"), dict):
+            d_copy = dict(safe_data["data"])
+            if "token" in d_copy:
+                d_copy["token"] = "<REDACTED>"
+            safe_data["data"] = d_copy
+        ok = resp.status_code < 400 and bool(data.get("status", False))
+        self._emit_log("login", "POST", "/api/Citizens/login", resp.status_code, ok, safe_req, safe_data)
+        if not ok:
+            raise EsebaApiError(f"e-Seba login failed ({resp.status_code}): {data.get('msg') or resp.reason}")
+        return data
+
     def register_citizen(self, payload: dict) -> dict:
         return self._request("POST", "/api/Citizens/Citizen_Registration", json=payload, headers=self._headers())
 

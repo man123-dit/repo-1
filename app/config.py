@@ -45,3 +45,11 @@ class Config:
     ESEBA_API_TIMEOUT = int(os.getenv("ESEBA_API_TIMEOUT", "15"))
     ESEBA_DEFAULT_OFFICE_ID = int(os.getenv("ESEBA_DEFAULT_OFFICE_ID", "30"))
     ESEBA_DEFAULT_CIRCLE_ID = int(os.getenv("ESEBA_DEFAULT_CIRCLE_ID", "31"))
+
+    # e-Seba Officer / Department Portal (ASP.NET MVC cookie-session web app)
+    ESEBA_OFFICER_BASE_URL = os.getenv("ESEBA_OFFICER_BASE_URL", "").rstrip("/")
+    ESEBA_OFFICER_TIMEOUT = int(os.getenv("ESEBA_OFFICER_TIMEOUT", "20"))
+
+    # Optional staging citizen credentials for automated JWT login (Option A testing)
+    ESEBA_TEST_USERNAME = os.getenv("ESEBA_TEST_USERNAME", "").strip()
+    ESEBA_TEST_PASSWORD = os.getenv("ESEBA_TEST_PASSWORD", "").strip()

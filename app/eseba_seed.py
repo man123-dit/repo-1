@@ -93,7 +93,11 @@ def build_masters():
             office_rows.append(EsOffice(office_id=oid, office_name=f"SDO {sname}", district_id=d_i,
                                         subdivision_id=sid, office_type="SDO",
                                         contact_person="Designated Officer (Demo)", code=f"SDO-{dcode}-{sid:02d}"))
-    db.session.add_all(district_rows + sub_rows + office_rows)
+    db.session.add_all(district_rows)
+    db.session.flush()
+    db.session.add_all(sub_rows)
+    db.session.flush()
+    db.session.add_all(office_rows)
     db.session.add_all([EsService(service_id=i, service_code=code, department_id=1, service_name=n)
                         for i, code, n in SERVICES])
     db.session.flush()
