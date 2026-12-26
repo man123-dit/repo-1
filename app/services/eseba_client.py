@@ -264,7 +264,7 @@ def build_regis_payload(es_citizen, form: dict) -> dict:
         "relationshipWithApplicant": form.get("relationshipWithApplicant") or "Father",
         "relationshipName": form.get("relationshipName") or es_citizen.father_name or "",
         "gender": gender,
-        "mobileNo": (es_citizen.mobile_number or "")[-10:],
+        "mobileNo": str(form.get("mobileNo") or es_citizen.mobile_number or "")[-10:],
         "submittedBy": form.get("submittedBy") or "Self",
         "email": form.get("email") or getattr(es_citizen, "email", None) or f"{es_citizen.manipur_citizen_id.lower()}@example.com",
         "issuingAuthority": form.get("issuingAuthority") or "",

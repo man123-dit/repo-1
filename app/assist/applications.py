@@ -598,7 +598,18 @@ def submit_to_eseba_api(app: AssistApplication, es: EsCitizen, declared: bool = 
                 raise eseba_api.EsebaApiError(f"Failed to obtain JWT token: {login.get('msg')}")
 
     # Step 1: Personal details (regis)
-    reg_payload = eseba_api.build_regis_payload(es, form)
+    reg_form = dict(form)
+    try:
+        pl = _live_preload(app.service_code)
+        if pl:
+            live_pd = pl.get("personalDetail") or {}
+            if live_pd.get("mobileNo") and not reg_form.get("mobileNo"):
+                reg_form["mobileNo"] = str(live_pd["mobileNo"])
+            if live_pd.get("email") and not reg_form.get("email"):
+                reg_form["email"] = live_pd["email"]
+    except Exception:
+        pass
+    reg_payload = eseba_api.build_regis_payload(es, reg_form)
     reg_res = client.save_regis(svc_id, token, reg_payload, asid=form.get("eseba_asid"))
     asid = (reg_res.get("data") or {}).get("AppSubmissionId")
     if not asid:
