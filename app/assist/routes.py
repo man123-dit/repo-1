@@ -2,7 +2,7 @@
 import io
 import uuid
 
-from flask import Blueprint, abort, jsonify, redirect, render_template, request, send_file, url_for
+from flask import Blueprint, abort, current_app, jsonify, redirect, render_template, request, send_file, url_for
 
 from ..api.dashboard import login_required
 from ..eseba_models import EsCitizen
@@ -24,6 +24,28 @@ PERSONAS = {
 
 
 def _personas():
+    if (
+        current_app.config.get("ESEBA_API_ENABLED")
+        and current_app.config.get("ESEBA_TEST_USERNAME")
+        and current_app.config.get("ESEBA_TEST_PASSWORD")
+    ):
+        es = EsCitizen.query.filter_by(manipur_citizen_id="DEMO1").first()
+        if es:
+            real_name = current_app.config["ESEBA_TEST_USERNAME"]
+            try:
+                pl = apps._live_preload("DOM")
+                if pl and (pl.get("personalDetail") or {}).get("applicantName"):
+                    real_name = pl["personalDetail"]["applicantName"]
+            except Exception:
+                pass
+            return [{
+                "id": current_app.config["ESEBA_TEST_USERNAME"],
+                "name": real_name,
+                "wa": "91" + es.mobile_number,
+                "label": "Staging citizen · Domicile & Income (live e-Seba API)",
+                "registered": True,
+                "aadhaar": apps.demo_aadhaar(es),
+            }]
     out = []
     for cid, label in PERSONAS.items():
         es = EsCitizen.query.filter_by(manipur_citizen_id=cid).first()
