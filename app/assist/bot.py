@@ -10,6 +10,8 @@
 import re
 import uuid
 
+from flask import current_app
+
 from ..extensions import db
 from ..models import MessageLog
 from ..services import otp as otp_svc
