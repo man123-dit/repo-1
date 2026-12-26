@@ -251,10 +251,82 @@ def _is_visible(fdef: dict, values: dict) -> bool:
     return str(cur).strip() == str(dep["value"])
 
 
+_PRELOAD_CACHE: dict = {"key": None, "ts": 0.0, "data": None}
+_PRELOAD_TTL_SECONDS = 300
+
+
+def _live_preload(service_code: str) -> dict | None:
+    """Fetch citizen preload details from staging using ESEBA_TEST_USERNAME/PASSWORD (cached 5 min)."""
+    import time
+
+    svc_id = eseba_api.SERVICE_ID_MAP.get(service_code)
+    user = current_app.config.get("ESEBA_TEST_USERNAME")
+    pw = current_app.config.get("ESEBA_TEST_PASSWORD")
+    base_url = current_app.config.get("ESEBA_BASE_URL", "")
+    if not (svc_id and user and pw and current_app.config.get("ESEBA_API_ENABLED")):
+        return None
+    cache_key = (base_url, user, svc_id)
+    now = time.time()
+    if (
+        _PRELOAD_CACHE["data"]
+        and _PRELOAD_CACHE["key"] == cache_key
+        and (now - _PRELOAD_CACHE["ts"]) < _PRELOAD_TTL_SECONDS
+    ):
+        return _PRELOAD_CACHE["data"]
+    client = eseba_api.EsebaClient(timeout=min(current_app.config.get("ESEBA_API_TIMEOUT", 15), 8))
+    login = client.login_password(user, pw)
+    token = (login.get("data") or {}).get("token")
+    if not token:
+        return None
+    res = client.preload(svc_id, token)
+    data = res.get("data") or {}
+    if data:
+        _PRELOAD_CACHE["key"] = cache_key
+        _PRELOAD_CACHE["ts"] = now
+        _PRELOAD_CACHE["data"] = data
+        return data
+    return None
+
+
 def form_view(app: AssistApplication) -> dict:
     """Everything the form card shows; aligns Steps 1-4 with e-Seba /api/ui/schema/{2,3}."""
     es = EsCitizen.query.filter_by(manipur_citizen_id=app.citizen_id).first()
     p = profile(es)
+    live_pd = {}
+    live_addr = {}
+    live_add = {}
+    if current_app.config.get("ESEBA_API_ENABLED"):
+        try:
+            pl = _live_preload(app.service_code)
+            if pl:
+                live_pd = pl.get("personalDetail") or {}
+                live_addr = pl.get("revenueAddress") or {}
+                live_add = pl.get("additionalDetails") or {}
+                if live_pd.get("applicantName"):
+                    p["name"] = live_pd["applicantName"]
+                if live_pd.get("gender"):
+                    p["gender"] = live_pd["gender"]
+                if live_pd.get("mobileNo"):
+                    p["mobile"] = str(live_pd["mobileNo"])
+                if live_add.get("fatherName"):
+                    p["father"] = live_add["fatherName"]
+                if live_addr.get("presentDistrictId") is not None:
+                    p["district_id"] = str(live_addr["presentDistrictId"])
+                if live_addr.get("presentSubdivisionId") is not None:
+                    p["subdivision_id"] = str(live_addr["presentSubdivisionId"])
+                if live_addr.get("presentLocality"):
+                    p["locality"] = live_addr["presentLocality"]
+                if live_addr.get("presentHouseNo"):
+                    p["house_no"] = live_addr["presentHouseNo"]
+                if live_addr.get("presentPincode"):
+                    p["pincode"] = str(live_addr["presentPincode"])
+                if live_addr.get("presentPo"):
+                    p["po"] = live_addr["presentPo"]
+                if live_addr.get("presentPs"):
+                    p["ps"] = live_addr["presentPs"]
+        except Exception:
+            current_app.logger.warning("Failed to fetch live e-Seba preload; falling back to local profile",
+                                       exc_info=True)
     f = app.form or {}
     editable = app.status in ("draft", "returned")
     returned_fields = app.returned_fields or []
@@ -266,27 +338,32 @@ def form_view(app: AssistApplication) -> dict:
 
     svc = app.service_code
     inc = svc == "INC"
-    salutation = f.get("salutation") or ("Mr." if p["gender"] == "Male" else "Ms." if p["gender"] == "Female" else "None")
+    salutation = (f.get("salutation") or live_pd.get("salutation")
+                  or ("Mr." if p["gender"] == "Male" else "Ms." if p["gender"] == "Female" else "None"))
     rel_opts = ["Father", "Mother", "Husband", "Son", "Daughter"] if inc else ["Father", "Mother", "Husband"]
 
     personal = [
         fld("salutation", "Salutation", salutation, True, "select",
             ["Mr.", "Mrs.", "Shri.", "Smt.", "Dr.", "Miss.", "Km.", "None"]),
         fld("name", "Applicant Name (Income Holder Name)" if inc else "Applicant Name", f.get("name") or p["name"], True),
-        fld("relationshipWithApplicant", "Relationship with Applicant", f.get("relationshipWithApplicant") or "Father", True, "select", rel_opts),
-        fld("relationshipName", "Father's / Mother's / Husband's Name", f.get("relationshipName") or p["father"], True),
+        fld("relationshipWithApplicant", "Relationship with Applicant",
+            f.get("relationshipWithApplicant") or live_pd.get("relationshipWithApplicant") or "Father", True, "select", rel_opts),
+        fld("relationshipName", "Father's / Mother's / Husband's Name",
+            f.get("relationshipName") or live_pd.get("relationshipName") or p["father"], True),
         fld("gender", "Gender", f.get("gender") or p["gender"], True, "select", ["Male", "Female", "Transgender", "Other"]),
         fld("mobile", "Mobile No", "******" + p["mobile"][-4:]),
-        fld("submittedBy", "Application Submitted by", f.get("submittedBy") or "Self", True, "select",
+        fld("submittedBy", "Application Submitted by",
+            f.get("submittedBy") or live_pd.get("submittedBy") or "Self", True, "select",
             ["Brother", "Sister", "Father", "Mother", "Husband", "Self"]),
-        fld("email", "Email ID", f.get("email") or f"{app.citizen_id.lower()}@example.com", True),
-        fld("issuingAuthority", "Specify Issuing Authority", f.get("issuingAuthority") or "", True, req=False),
+        fld("email", "Email ID", f.get("email") or live_pd.get("email") or f"{app.citizen_id.lower()}@example.com", True),
+        fld("issuingAuthority", "Specify Issuing Authority",
+            f.get("issuingAuthority") or live_pd.get("issuingAuthority") or "", True, req=False),
     ]
 
     address = [
         fld("presentDistrictId", "District", str(f.get("presentDistrictId") or p["district_id"] or "5"), True, "select", dists),
         fld("presentSubdivisionId", "Sub Division", str(f.get("presentSubdivisionId") or p["subdivision_id"] or "18"), True, "select", subs),
-        fld("presentCircle", "Circle", str(f.get("presentCircle") or "31"), True, "select", circles),
+        fld("presentCircle", "Circle", str(f.get("presentCircle") or live_addr.get("presentCircle") or "31"), True, "select", circles),
         fld("presentLocality", "Address / Locality", f.get("presentLocality") or p["locality"], True),
         fld("presentHouseNo", "House / Door No", f.get("presentHouseNo") or p["house_no"], True, req=False),
         fld("presentPincode", "Pin Code", f.get("presentPincode") or p["pincode"], True, "number"),
