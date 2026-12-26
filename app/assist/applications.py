@@ -138,7 +138,78 @@ def required_docs(service_code: str, age) -> list[str]:
     return list(catalog.REQUIRED_DOCS[service_code])
 
 
+_MASTER_CACHE: dict = {"base_url": None, "ts": 0.0, "data": None}
+_MASTER_TTL_SECONDS = 600
+
+
+def _live_master_options():
+    """Fetch Districts, SubDivisions, Circles, and Offices live from e-Seba (cached 10 min)."""
+    import time
+
+    base_url = current_app.config.get("ESEBA_BASE_URL", "")
+    now = time.time()
+    if (
+        _MASTER_CACHE["data"]
+        and _MASTER_CACHE["base_url"] == base_url
+        and (now - _MASTER_CACHE["ts"]) < _MASTER_TTL_SECONDS
+    ):
+        return _MASTER_CACHE["data"]
+
+    client = eseba_api.EsebaClient(timeout=min(current_app.config.get("ESEBA_API_TIMEOUT", 15), 8))
+    dists_raw = (client.get_districts().get("data") or [])
+    offices_raw = (client.get_offices().get("data") or [])
+
+    dists = sorted(
+        [{"value": str(d["id"]), "label": d["name"]} for d in dists_raw if d.get("id") is not None],
+        key=lambda x: x["label"],
+    )
+    offices = sorted(
+        [{"value": str(o["id"]), "label": o["name"]} for o in offices_raw if o.get("id") is not None],
+        key=lambda x: x["label"],
+    )
+    subs = []
+    circles = []
+    for d in dists_raw:
+        did = d.get("id")
+        if did is None:
+            continue
+        try:
+            s_rows = client.get_subdivisions(did).get("data") or []
+        except eseba_api.EsebaApiError:
+            continue
+        for s in s_rows:
+            sid = s.get("id")
+            if sid is None:
+                continue
+            subs.append({"value": str(sid), "label": s["name"], "district_id": str(did)})
+            try:
+                c_rows = client.get_circles(sid).get("data") or []
+            except eseba_api.EsebaApiError:
+                continue
+            for c in c_rows:
+                if c.get("id") is not None:
+                    circles.append({"value": str(c["id"]), "label": c["name"], "subdivision_id": str(sid)})
+
+    subs.sort(key=lambda x: x["label"])
+    circles.sort(key=lambda x: x["label"])
+    if dists and offices:
+        result = (dists, subs, circles, offices)
+        _MASTER_CACHE["base_url"] = base_url
+        _MASTER_CACHE["ts"] = now
+        _MASTER_CACHE["data"] = result
+        return result
+    return None
+
+
 def _master_options():
+    if current_app.config.get("ESEBA_API_ENABLED"):
+        try:
+            live = _live_master_options()
+            if live:
+                return live
+        except Exception:
+            current_app.logger.warning("Failed to fetch live e-Seba masters; falling back to local mock tables",
+                                       exc_info=True)
     from ..mock_eseba.models import MockCircle, MockDistrict, MockOffice, MockSubDivision
     dists = [{"value": str(d.id), "label": d.name}
              for d in MockDistrict.query.filter_by(is_active=True).order_by(MockDistrict.name).all()]
