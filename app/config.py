@@ -51,5 +51,26 @@ class Config:
     ESEBA_OFFICER_TIMEOUT = int(os.getenv("ESEBA_OFFICER_TIMEOUT", "20"))
 
     # Optional staging citizen credentials for automated JWT login (Option A testing)
+    # Single account: ESEBA_TEST_USERNAME + ESEBA_TEST_PASSWORD
+    # Multiple accounts: ESEBA_TEST_USERS=user1:pass1,user2:pass2 (never commit real passwords)
     ESEBA_TEST_USERNAME = os.getenv("ESEBA_TEST_USERNAME", "").strip()
     ESEBA_TEST_PASSWORD = os.getenv("ESEBA_TEST_PASSWORD", "").strip()
+    ESEBA_TEST_USERS = os.getenv("ESEBA_TEST_USERS", "").strip()
+
+    @classmethod
+    def eseba_test_accounts(cls) -> list[tuple[str, str]]:
+        accounts: list[tuple[str, str]] = []
+        raw = cls.ESEBA_TEST_USERS or os.getenv("ESEBA_TEST_USERS", "").strip()
+        if raw:
+            for item in raw.split(","):
+                item = item.strip()
+                if ":" in item:
+                    u, p = item.split(":", 1)
+                    if u.strip() and p.strip():
+                        accounts.append((u.strip(), p.strip()))
+        if not accounts:
+            u = cls.ESEBA_TEST_USERNAME or os.getenv("ESEBA_TEST_USERNAME", "").strip()
+            p = cls.ESEBA_TEST_PASSWORD or os.getenv("ESEBA_TEST_PASSWORD", "").strip()
+            if u and p:
+                accounts.append((u, p))
+        return accounts

@@ -251,28 +251,41 @@ def _is_visible(fdef: dict, values: dict) -> bool:
     return str(cur).strip() == str(dep["value"])
 
 
-_PRELOAD_CACHE: dict = {"key": None, "ts": 0.0, "data": None}
+_PRELOAD_CACHE: dict = {}
 _PRELOAD_TTL_SECONDS = 300
 
 
-def _live_preload(service_code: str) -> dict | None:
-    """Fetch citizen preload details from staging using ESEBA_TEST_USERNAME/PASSWORD (cached 5 min)."""
+_DEMO_SLOT_IDS = ("DEMO1", "DEMO2", "DEMO3", "DEMO4", "DEMO5")
+
+
+def _account_for_citizen(citizen_id: str | None = None) -> tuple[str | None, str | None]:
+    """Return (username, password) for a given /assist citizen slot (DEMO1 -> account 0, DEMO2 -> account 1, etc.)."""
+    accounts = current_app.config.get("ESEBA_TEST_USERS_PARSED")
+    if accounts is None:
+        from ..config import Config
+        accounts = Config.eseba_test_accounts()
+    if not accounts:
+        return None, None
+    idx = 0
+    if citizen_id in _DEMO_SLOT_IDS:
+        slot = _DEMO_SLOT_IDS.index(citizen_id)
+        idx = slot if slot < len(accounts) else 0
+    return accounts[idx]
+
+
+def _live_preload(service_code: str, citizen_id: str | None = None) -> dict | None:
+    """Fetch citizen preload details from staging for the selected account (cached 5 min)."""
     import time
 
     svc_id = eseba_api.SERVICE_ID_MAP.get(service_code)
-    user = current_app.config.get("ESEBA_TEST_USERNAME")
-    pw = current_app.config.get("ESEBA_TEST_PASSWORD")
+    user, pw = _account_for_citizen(citizen_id)
     base_url = current_app.config.get("ESEBA_BASE_URL", "")
     if not (svc_id and user and pw and current_app.config.get("ESEBA_API_ENABLED")):
         return None
     cache_key = (base_url, user, svc_id)
     now = time.time()
-    if (
-        _PRELOAD_CACHE["data"]
-        and _PRELOAD_CACHE["key"] == cache_key
-        and (now - _PRELOAD_CACHE["ts"]) < _PRELOAD_TTL_SECONDS
-    ):
-        return _PRELOAD_CACHE["data"]
+    if cache_key in _PRELOAD_CACHE and (now - _PRELOAD_CACHE[cache_key]["ts"]) < _PRELOAD_TTL_SECONDS:
+        return _PRELOAD_CACHE[cache_key]["data"]
     client = eseba_api.EsebaClient(timeout=min(current_app.config.get("ESEBA_API_TIMEOUT", 15), 8))
     login = client.login_password(user, pw)
     token = (login.get("data") or {}).get("token")
@@ -281,9 +294,7 @@ def _live_preload(service_code: str) -> dict | None:
     res = client.preload(svc_id, token)
     data = res.get("data") or {}
     if data:
-        _PRELOAD_CACHE["key"] = cache_key
-        _PRELOAD_CACHE["ts"] = now
-        _PRELOAD_CACHE["data"] = data
+        _PRELOAD_CACHE[cache_key] = {"ts": now, "data": data}
         return data
     return None
 
@@ -297,7 +308,7 @@ def form_view(app: AssistApplication) -> dict:
     live_add = {}
     if current_app.config.get("ESEBA_API_ENABLED"):
         try:
-            pl = _live_preload(app.service_code)
+            pl = _live_preload(app.service_code, citizen_id=app.citizen_id)
             if pl:
                 live_pd = pl.get("personalDetail") or {}
                 live_addr = pl.get("revenueAddress") or {}
@@ -580,8 +591,7 @@ def submit_to_eseba_api(app: AssistApplication, es: EsCitizen, declared: bool = 
     #   1. If ESEBA_TEST_USERNAME & ESEBA_TEST_PASSWORD are set, use POST /api/Citizens/login (staging)
     #   2. Otherwise fall back to OTP flow (works automatically against local mock via X-Mock-Otp)
     if not token:
-        test_user = current_app.config.get("ESEBA_TEST_USERNAME")
-        test_pass = current_app.config.get("ESEBA_TEST_PASSWORD")
+        test_user, test_pass = _account_for_citizen(app.citizen_id)
         if test_user and test_pass:
             login = client.login_password(test_user, test_pass)
             token = (login.get("data") or {}).get("token")
@@ -600,7 +610,7 @@ def submit_to_eseba_api(app: AssistApplication, es: EsCitizen, declared: bool = 
     # Step 1: Personal details (regis)
     reg_form = dict(form)
     try:
-        pl = _live_preload(app.service_code)
+        pl = _live_preload(app.service_code, citizen_id=app.citizen_id)
         if pl:
             live_pd = pl.get("personalDetail") or {}
             if live_pd.get("mobileNo") and not reg_form.get("mobileNo"):

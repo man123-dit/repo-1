@@ -24,28 +24,34 @@ PERSONAS = {
 
 
 def _personas():
-    if (
-        current_app.config.get("ESEBA_API_ENABLED")
-        and current_app.config.get("ESEBA_TEST_USERNAME")
-        and current_app.config.get("ESEBA_TEST_PASSWORD")
-    ):
-        es = EsCitizen.query.filter_by(manipur_citizen_id="DEMO1").first()
-        if es:
-            real_name = current_app.config["ESEBA_TEST_USERNAME"]
-            try:
-                pl = apps._live_preload("DOM")
-                if pl and (pl.get("personalDetail") or {}).get("applicantName"):
-                    real_name = pl["personalDetail"]["applicantName"]
-            except Exception:
-                pass
-            return [{
-                "id": current_app.config["ESEBA_TEST_USERNAME"],
-                "name": real_name,
-                "wa": "91" + es.mobile_number,
-                "label": "Staging citizen · Domicile & Income (live e-Seba API)",
-                "registered": True,
-                "aadhaar": apps.demo_aadhaar(es),
-            }]
+    if current_app.config.get("ESEBA_API_ENABLED"):
+        from ..config import Config
+        accounts = Config.eseba_test_accounts()
+        if accounts:
+            out = []
+            slots = ["DEMO1", "DEMO2", "DEMO3", "DEMO4", "DEMO5"]
+            for i, (username, _pw) in enumerate(accounts[:len(slots)]):
+                slot_id = slots[i]
+                es = EsCitizen.query.filter_by(manipur_citizen_id=slot_id).first()
+                if not es:
+                    continue
+                real_name = username
+                try:
+                    pl = apps._live_preload("DOM", citizen_id=slot_id)
+                    if pl and (pl.get("personalDetail") or {}).get("applicantName"):
+                        real_name = pl["personalDetail"]["applicantName"]
+                except Exception:
+                    pass
+                out.append({
+                    "id": username,
+                    "name": real_name,
+                    "wa": "91" + es.mobile_number,
+                    "label": "Staging citizen · Domicile & Income (live e-Seba API)",
+                    "registered": True,
+                    "aadhaar": apps.demo_aadhaar(es),
+                })
+            if out:
+                return out
     out = []
     for cid, label in PERSONAS.items():
         es = EsCitizen.query.filter_by(manipur_citizen_id=cid).first()
