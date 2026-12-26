@@ -94,13 +94,28 @@ def handle(wa: str, body: str, button_id: str | None):
     return greet(wa, st, es)
 
 
+def _display_name(es) -> str:
+    """Use the live staging citizen's name when ESEBA_API_ENABLED is on, else local es_citizen.full_name."""
+    if es is None:
+        return ""
+    if current_app.config.get("ESEBA_API_ENABLED"):
+        try:
+            pl = apps._live_preload("DOM", citizen_id=es.manipur_citizen_id)
+            name = ((pl or {}).get("personalDetail") or {}).get("applicantName")
+            if name:
+                return name
+        except Exception:
+            pass
+    return es.full_name
+
+
 def greet(wa, st, es):
     if es is None:
         return text(wa, "Welcome to e-Seba Manipur. We could not find a record linked to this mobile number. "
                         f"Please register on the e-Seba portal: {catalog.PORTAL_URL}")
     if apps.is_registered(es):
         _set(st, "MENU", citizen=es.manipur_citizen_id)
-        return buttons(wa, f"Welcome, *{es.full_name}*, to e-Seba Manipur Citizen Services.\n\n"
+        return buttons(wa, f"Welcome, *{_display_name(es)}*, to e-Seba Manipur Citizen Services.\n\n"
                            "Would you like to apply for a service?", YES_NO)
     _set(st, "REG_OFFER", citizen=es.manipur_citizen_id)
     return buttons(wa, "Welcome to e-Seba Manipur Citizen Services.\n\nThis mobile number is not yet registered on "
