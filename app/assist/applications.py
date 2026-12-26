@@ -745,11 +745,15 @@ def officer_approve(app: AssistApplication, remark: str = ""):
     count = AssistApplication.query.filter(AssistApplication.certificate_no.isnot(None)).count() + 1
     cert_no = f"{prefix}/MN/{today:%Y}/W{count:05d}"
     income = int(app.form.get("income") or 0)
+    form = app.form or {}
+    shown_name = form.get("name") or es.full_name
+    shown_father = form.get("relationshipName") or es.father_name or "-"
     data = {"title": "Mr." if male else "Ms.", "relation": "S/O" if male else "D/O", "pronoun": "He" if male else "She",
-            "name": es.full_name.upper(), "father": (es.father_name or "-").upper(), "house_no": p["house_no"] or "-",
-            "locality": p["locality"].upper(), "po": p["po"].upper(), "ps": p["ps"].upper(),
+            "name": shown_name.upper(), "father": shown_father.upper(), "house_no": form.get("presentHouseNo") or p["house_no"] or "-",
+            "locality": (form.get("presentLocality") or p["locality"]).upper(), "po": (form.get("presentPo") or p["po"]).upper(),
+            "ps": (form.get("presentPs") or p["ps"]).upper(),
             "subdivision": p["subdivision"] or "Lamphel", "district": p["district"] or "Imphal West",
-            "occupation": app.form.get("occupation") or p["occupation"] or "-", "income": income,
+            "occupation": form.get("occupation") or p["occupation"] or "-", "income": income,
             "application_no": app.application_no, "issue_date": today, "fy_end": fy_end}
     app.cert_token = secrets.token_urlsafe(16)
     buf = io.BytesIO()
@@ -764,7 +768,7 @@ def officer_approve(app: AssistApplication, remark: str = ""):
                                        application_no=app.application_no, cert_name=cert_name, cert_slno=cert_no,
                                        issued_by_office_id=p["subdivision_id"], cert_issueplace=app.office,
                                        issue_date=today, expiry_date=valid_till, status="Issued",
-                                       username=es.full_name,
+                                       username=shown_name,
                                        applicant_occupation=data["occupation"] if app.service_code == "INC" else None,
                                        yearly_income=str(income) if app.service_code == "INC" else None,
                                        amount_words=cert_draw.amount_in_words(income) if app.service_code == "INC" else None,
@@ -800,15 +804,27 @@ def acknowledgement_pdf(app: AssistApplication, es: EsCitizen) -> bytes:
     pdf.drawCentredString(w / 2, h - 36 * mm, "e-Seba Manipur – Citizen Services")
     pdf.setFont("Helvetica-Bold", 14)
     pdf.drawCentredString(w / 2, h - 48 * mm, "ACKNOWLEDGEMENT RECEIPT")
-    rows = [("Application No.", app.application_no),
+    form = app.form or {}
+    shown_name = form.get("name") or es.full_name
+    shown_father = form.get("relationshipName") or es.father_name or "-"
+    shown_mobile = str(form.get("mobileNo") or es.mobile_number or "")
+    shown_app_no = form.get("eseba_application_no") or app.application_no
+    shown_office = form.get("eseba_office_name") or app.office
+    shown_addr = ", ".join(filter(None, [
+        f"House No. {form.get('presentHouseNo') or p['house_no']}" if (form.get("presentHouseNo") or p["house_no"]) else "",
+        form.get("presentLocality") or p["locality"],
+        form.get("presentPo") or p["po"],
+        form.get("presentPs") or p["ps"],
+    ]))
+    rows = [("Application No.", shown_app_no),
             ("Service", catalog.ALL_SERVICES[app.service_code]["title"]),
-            ("Applicant name", es.full_name), ("Father's / Mother's name", es.father_name or "-"),
-            ("Mobile number", "******" + es.mobile_number[-4:]),
-            ("Address", f"House No. {p['house_no']}, {p['locality']}, {p['subdivision']}, {p['district']}"),
-            ("Purpose", (app.form or {}).get("purpose", "-")),
+            ("Applicant name", shown_name), ("Father's / Mother's name", shown_father),
+            ("Mobile number", "******" + shown_mobile[-4:]),
+            ("Address", shown_addr or f"{p['subdivision']}, {p['district']}"),
+            ("Purpose", form.get("purpose", "-")),
             ("Submitted through", "WhatsApp (e-Seba Manipur)"),
             ("Submitted on", (app.submitted_at or datetime.utcnow()).strftime("%d-%m-%Y %H:%M") + " UTC"),
-            ("Processing office", app.office), ("Status", STATUS_LABELS[app.status])]
+            ("Processing office", shown_office), ("Status", form.get("eseba_status") or STATUS_LABELS[app.status])]
     y = h - 66 * mm
     for k, v in rows:
         pdf.setFont("Helvetica", 10.5)

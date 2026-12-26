@@ -179,7 +179,7 @@ def verify(token):
     when = app.decided_at.strftime("%d-%m-%Y") if app.decided_at else ""
     return (f"<html><body style='font-family:Arial;max-width:560px;margin:40px auto'>"
             f"<h2>Certificate verification (PoC)</h2><p>Certificate <b>{app.certificate_no}</b> – "
-            f"{catalog.ALL_SERVICES[app.service_code]['title']}</p><p>Issued to <b>{es.full_name if es else ''}</b> "
+            f"{catalog.ALL_SERVICES[app.service_code]['title']}</p><p>Issued to <b>{(app.form or {}).get('name') or (es.full_name if es else '')}</b> "
             f"on {when}, application {app.application_no}.</p><p style='color:#666'>Specimen generated from "
             f"synthetic data by the e-Seba proof of concept.</p></body></html>")
 
