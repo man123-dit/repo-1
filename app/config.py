@@ -50,6 +50,9 @@ class Config:
     ESEBA_OFFICER_BASE_URL = os.getenv("ESEBA_OFFICER_BASE_URL", "").rstrip("/")
     ESEBA_OFFICER_TIMEOUT = int(os.getenv("ESEBA_OFFICER_TIMEOUT", "20"))
 
+    # Shared secret for inbound status notifications from e-Seba (POST /api/webhooks/eseba-status)
+    ESEBA_WEBHOOK_SECRET = os.getenv("ESEBA_WEBHOOK_SECRET", "").strip()
+
     # Optional staging citizen credentials for automated JWT login (Option A testing)
     # Single account: ESEBA_TEST_USERNAME + ESEBA_TEST_PASSWORD
     # Multiple accounts: ESEBA_TEST_USERS=user1:pass1,user2:pass2 (never commit real passwords)

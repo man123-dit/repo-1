@@ -1,0 +1,117 @@
+"""Inbound status notification webhook from e-Seba Manipur.
+
+POST /api/webhooks/eseba-status
+Headers:
+  Content-Type: application/json
+  X-Eseba-Api-Key: <ESEBA_WEBHOOK_SECRET>
+"""
+import hmac
+
+from flask import Blueprint, current_app, jsonify, request
+
+from ..assist import bot, catalog
+from ..assist.models import AssistApplication, AssistEvent, EsebaApiLog
+from ..extensions import db
+
+bp = Blueprint("eseba_webhook", __name__)
+
+
+def _find_application(application_no: str, app_submission_id=None) -> AssistApplication | None:
+    app = db.session.get(AssistApplication, application_no)
+    if app:
+        return app
+    if app_submission_id is not None:
+        try:
+            app = AssistApplication.query.filter_by(es_app_submission_id=int(app_submission_id)).first()
+            if app:
+                return app
+        except (TypeError, ValueError):
+            pass
+    # Match against staging ApplicationNo stored in form JSON
+    candidates = AssistApplication.query.filter(AssistApplication.status != "draft").order_by(
+        AssistApplication.created_at.desc()
+    ).all()
+    for row in candidates:
+        if (row.form or {}).get("eseba_application_no") == application_no:
+            return row
+    return None
+
+
+@bp.post("/api/webhooks/eseba-status")
+def eseba_status_webhook():
+    secret = current_app.config.get("ESEBA_WEBHOOK_SECRET", "")
+    if secret:
+        provided = (request.headers.get("X-Eseba-Api-Key") or "").strip()
+        if not provided or not hmac.compare_digest(provided, secret):
+            return jsonify({"status": False, "msg": "Unauthorized"}), 401
+
+    body = request.get_json(silent=True) or {}
+    application_no = str(body.get("applicationNo") or "").strip()
+    new_status = str(body.get("status") or "").strip()
+    if not application_no or not new_status:
+        return jsonify({"status": False, "msg": "applicationNo and status are required"}), 400
+
+    app = _find_application(application_no, body.get("appSubmissionId"))
+    if not app:
+        return jsonify({"status": False, "msg": "Application not found"}), 404
+
+    remarks = body.get("remarks")
+    office_name = body.get("officeName") or app.office
+    cert_url = body.get("certificateUrl")
+
+    form = dict(app.form or {})
+    form["eseba_status"] = new_status
+    if office_name:
+        form["eseba_office_name"] = office_name
+    if remarks:
+        form["eseba_remarks"] = remarks
+    if cert_url:
+        form["eseba_certificate_url"] = cert_url
+    app.form = form
+
+    low = new_status.lower()
+    if "return" in low:
+        app.status = "returned"
+        app.officer_remark = remarks or "Returned for correction."
+    elif "reject" in low:
+        app.status = "rejected"
+        app.officer_remark = remarks or "Application rejected."
+    elif "approv" in low or "issue" in low:
+        app.status = "issued"
+        if remarks:
+            app.officer_remark = remarks
+
+    db.session.add(AssistEvent(
+        application_no=app.application_no,
+        event="eseba_webhook_status",
+        actor="eseba",
+        note=f"{new_status}" + (f" | {remarks}" if remarks else ""),
+    ))
+    db.session.add(EsebaApiLog(
+        application_no=app.application_no,
+        service_code=app.service_code,
+        step="webhook",
+        method="POST",
+        endpoint="/api/webhooks/eseba-status",
+        http_status=200,
+        ok=True,
+        request_payload=body,
+        response_payload={"status": True, "msg": "Notification received", "applicationNo": application_no},
+    ))
+    db.session.commit()
+
+    # Push live notification straight into the citizen's WhatsApp chat
+    svc_title = catalog.ALL_SERVICES.get(app.service_code, {}).get("title", app.service_code)
+    msg = f"*Application Update*\n\nApplication *{application_no}* ({svc_title})\nStatus: *{new_status}*"
+    if office_name:
+        msg += f"\nOffice: {office_name}"
+    if remarks:
+        msg += f"\nRemarks: {remarks}"
+    if cert_url:
+        msg += f"\nCertificate: {cert_url}"
+    try:
+        bot.text(app.wa_id, msg)
+    except Exception:
+        current_app.logger.warning("Failed to push webhook notification to chat", exc_info=True)
+
+    return jsonify({"status": True, "msg": "Notification received", "applicationNo": application_no}), 200

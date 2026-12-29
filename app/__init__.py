@@ -27,6 +27,7 @@ def create_app(config_class=Config):
     from .api.dashboard import bp as dashboard_bp
     from .api.simulator import bp as simulator_bp
     from .api.data import bp as data_bp
+    from .api.eseba_webhook import bp as eseba_webhook_bp
     from .assist.routes import bp as assist_bp
     from .mock_eseba.routes import bp as mock_eseba_bp
 
@@ -39,6 +40,7 @@ def create_app(config_class=Config):
     app.register_blueprint(dashboard_bp)
     app.register_blueprint(simulator_bp)
     app.register_blueprint(data_bp)
+    app.register_blueprint(eseba_webhook_bp)
     app.register_blueprint(assist_bp)
     app.register_blueprint(mock_eseba_bp)
 
