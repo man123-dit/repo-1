@@ -19,8 +19,9 @@ from ..services import eseba_client as eseba_api
 from . import catalog
 from .models import AssistApplication, AssistDocument, AssistEvent, EsebaApiLog
 
-# Domicile uses the Permanent Resident wording with its own title
+# Domicile & OBC use the Permanent Resident certificate layout with their own titles
 cert_draw.TITLES.setdefault("DOM", "DOMICILE CERTIFICATE")
+cert_draw.TITLES.setdefault("OBC", "OBC CERTIFICATE")
 
 STATUS_LABELS = {"draft": "Draft", "under_review": "Under review", "returned": "Returned for correction",
                  "issued": "Certificate issued", "rejected": "Rejected"}
@@ -321,6 +322,15 @@ def form_view(app: AssistApplication) -> dict:
                     p["mobile"] = str(live_pd["mobileNo"])
                 if live_add.get("fatherName"):
                     p["father"] = live_add["fatherName"]
+                elif not live_pd.get("relationshipName"):
+                    # Avoid leaking local demo seed father name when staging preload returns null
+                    p["father"] = ""
+                if live_add.get("motherName"):
+                    p["mother"] = live_add["motherName"]
+                if live_add.get("religion"):
+                    p["religion"] = live_add["religion"]
+                if live_add.get("dateOfBirth"):
+                    p["dob"] = str(live_add["dateOfBirth"])[:10]
                 if live_addr.get("presentDistrictId") is not None:
                     p["district_id"] = str(live_addr["presentDistrictId"])
                 if live_addr.get("presentSubdivisionId") is not None:
@@ -433,15 +443,58 @@ def form_view(app: AssistApplication) -> dict:
                     depends_on={"field": "education", "value": True}),
                 fld("yearOfPassing", "Year of Passing", f.get("yearOfPassing", ""), True, "number",
                     depends_on={"field": "education", "value": True})]})
+        elif svc == "OBC":
+            obc_religions = ["Christianity", "Hinduism", "Islam", "Jainism", "Sikhism", "Sanamahism", "Other"]
+            obc_subcastes = [
+                "Badi", "Damai", "Kami", "Meetei", "Meetei Sanamahi",
+                "Meitei", "Meitei Brahmin", "Meitei Pangal", "Meitei Rajkumar",
+                "Sarki", "Teli",
+            ]
+            obc_relations = ["Aunt", "Uncle", "Brother", "Sister", "Father", "Mother", "Husband", "Self", "Other"]
+            sections.append({"step": 3, "title": "OBC Details", "fields": [
+                fld("dob", "Date of Birth", f.get("dob") or p["dob"], True, "date"),
+                fld("birth_place", "Place of Birth", f.get("birth_place", "Manipur"), True, "select", ["Manipur", "Other"]),
+                fld("districtId", "District", str(f.get("districtId") or p["district_id"] or "5"), True, "select", dists, req=False,
+                    depends_on={"field": "birth_place", "value": "Manipur"}),
+                fld("otherPlace", "Other Place of Birth", f.get("otherPlace", ""), True, req=False,
+                    depends_on={"field": "birth_place", "value": "Other"}),
+                fld("purpose", "Purpose of OBC Certificate", f.get("purpose", ""), True),
+                fld("fatherName", "Father Name", f.get("fatherName") or live_add.get("fatherName") or p.get("father") or "", True),
+                fld("motherName", "Mother Name", f.get("motherName") or live_add.get("motherName") or p.get("mother") or "", True),
+                fld("religion", "Religion", f.get("religion") or live_add.get("religion") or p.get("religion") or "Hinduism", True, "select", obc_religions),
+                fld("caste", "Category", "OBC", True, "select", ["OBC"]),
+                fld("subCaste", "Sub Caste", f.get("subCaste") or "", True, "select", obc_subcastes),
+                fld("serialNo", "Serial No. of the Caste in the Central List of OBCs", f.get("serialNo", ""), True, req=False),
+                fld("certificateIssuance", "Have you/any of your family member been issued OBC Certificate from Manipur?",
+                    f.get("certificateIssuance", "No"), True, "select", ["No", "Yes"]),
+                fld("certificateHolderName", "Name of Certificate Holder", f.get("certificateHolderName", ""), True, req=False,
+                    depends_on={"field": "certificateIssuance", "value": "Yes"}),
+                fld("relationWithApplicant", "Relation with Applicant", f.get("relationWithApplicant", ""), True, "select", obc_relations, req=False,
+                    depends_on={"field": "certificateIssuance", "value": "Yes"}),
+                fld("certificateNo", "Certificate No", f.get("certificateNo", ""), True, req=False,
+                    depends_on={"field": "certificateIssuance", "value": "Yes"}),
+                fld("obcIssuingAuthority", "Issuing Authority", f.get("obcIssuingAuthority", ""), True, req=False,
+                    depends_on={"field": "certificateIssuance", "value": "Yes"}),
+                fld("dateOfIssue", "Date of Issue", f.get("dateOfIssue", ""), True, "date", req=False,
+                    depends_on={"field": "certificateIssuance", "value": "Yes"}),
+            ]})
         else:
-            sections.append({"step": 3, "title": f"{kind} Details", "fields": [
-                fld("epic", "EPIC No. (if issued)", f.get("epic") or p["epic"], True, req=False),
-                fld("serial_no", "Serial Number in Electoral Roll", f.get("serial_no", ""), True),
-                fld("purpose", f"Purpose of {kind} Certificate", f.get("purpose", ""), True)]})
-            sections.append({"step": 3, "title": "Birth Details", "fields": [
-                fld("dob", "Date of Birth", p["dob"]),
-                fld("birth_place", "Place of Birth", f.get("birth_place", "Manipur"), True, "select", ["Manipur", "Other"])]})
-    step3 = "Income Details" if inc else ("Domicile Details" if svc == "DOM" else "PRC Details")
+            # PRC (serviceId = 1) matching /api/ui/schema/1
+            sections.append({"step": 3, "title": "Additional Details", "fields": [
+                fld("epic", "EPIC No", f.get("epic") or p["epic"], True, req=True),
+                fld("serial_no", "Serial Number in Electoral Roll", f.get("serial_no", ""), True, "number", req=False),
+                fld("dob", "Date of Birth", f.get("dob") or p["dob"], True, "date"),
+                fld("purpose", "Purpose", f.get("purpose", ""), True),
+                fld("birth_place", "Place of Birth", f.get("birth_place", "Manipur"), True, "select", ["Manipur", "Other"]),
+                fld("districtId", "District", str(f.get("districtId") or p["district_id"] or "5"), True, "select", dists, req=False,
+                    depends_on={"field": "birth_place", "value": "Manipur"}),
+                fld("otherPlace", "Other Place of Birth", f.get("otherPlace", ""), True, req=False,
+                    depends_on={"field": "birth_place", "value": "Other"}),
+                fld("residingDate", "The Year & the Date from which Applicant is residing",
+                    f.get("residingDate") or "2010-01-01", True, "date"),
+                fld("stayingDuration", "Total Period of Stay in years", f.get("stayingDuration") or "10", True, "number"),
+            ]})
+    step3 = {"INC": "Income Details", "DOM": "Domicile Details", "PRC": "PRC Details", "OBC": "OBC Details"}.get(svc, "Details")
     uploaded = {d.doc_type: d for d in AssistDocument.query.filter_by(application_no=app.application_no)}
     docs = []
     for d in required_docs(app.service_code, p["age"]) + catalog.OPTIONAL_DOCS[app.service_code]:
@@ -641,6 +694,9 @@ def submit_to_eseba_api(app: AssistApplication, es: EsCitizen, declared: bool = 
     elif app.service_code == "PRC":
         client.save_prc_details(svc_id, token, asid, eseba_api.build_prc_payload(es, form))
         progress.append({"step": "PRC Details", "ok": True})
+    elif app.service_code == "OBC":
+        client.save_caste_details(svc_id, token, asid, eseba_api.build_obc_payload(es, form))
+        progress.append({"step": "OBC Details", "ok": True})
 
     # Step 4: Upload any attached documents
     uploaded_refs = {}
@@ -741,7 +797,7 @@ def officer_approve(app: AssistApplication, remark: str = ""):
     male = es.gender == "Male"
     today = date.today()
     fy_end = cert_draw._financial_year_end(today)
-    prefix = {"DOM": "DOM", "PRC": "PRC", "INC": "INC"}[app.service_code]
+    prefix = {"DOM": "DOM", "PRC": "PRC", "INC": "INC", "OBC": "OBC"}[app.service_code]
     count = AssistApplication.query.filter(AssistApplication.certificate_no.isnot(None)).count() + 1
     cert_no = f"{prefix}/MN/{today:%Y}/W{count:05d}"
     income = int(app.form.get("income") or 0)
@@ -763,7 +819,7 @@ def officer_approve(app: AssistApplication, remark: str = ""):
     app.status, app.decided_at, app.officer_remark = "issued", datetime.utcnow(), remark or None
     valid_till = date(fy_end + 1, 3, 31) if app.service_code == "INC" else None
     cert_name = {"DOM": "Domicile Certificate", "PRC": "Permanent Resident Certificate",
-                 "INC": "Income Certificate"}[app.service_code]
+                 "INC": "Income Certificate", "OBC": "OBC Certificate"}[app.service_code]
     db.session.add(EsCertificateIssued(citizen_id=es.citizen_id, app_submission_id=app.es_app_submission_id,
                                        application_no=app.application_no, cert_name=cert_name, cert_slno=cert_no,
                                        issued_by_office_id=p["subdivision_id"], cert_issueplace=app.office,

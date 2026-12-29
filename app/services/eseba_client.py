@@ -14,16 +14,20 @@ SERVICE_ID_MAP = {
     "PRC": 1,
     "DOM": 2,
     "INC": 3,
+    "OBC": 4,
 }
 
-# Exact e-Seba upload docType keys (from /api/ui/schema/{2,3}), with fallback mapping for older PoC rows
+# Exact e-Seba upload docType keys (from /api/ui/schema/{1,2,3,4}), with fallback mapping for older PoC rows
 DOC_TYPE_MAP = {
     "passPort": "passPort",
     "voterId": "voterId",
     "idProof": "idProof",
     "landDoc": "landDoc",
     "salarySlipOfParent": "salarySlipOfParent",
+    "salarySlip": "salarySlip",
     "bankSlipOfParent": "bankSlipOfParent",
+    "pensionBook": "pensionBook",
+    "selfDeclaration": "selfDeclaration",
     "unemploymentOrOccupation": "unemploymentOrOccupation",
     "otherDoc1": "otherDoc1",
     "otherDoc2": "otherDoc2",
@@ -41,7 +45,10 @@ DOC_NAME_MAP = {
     "idProof": "Identity Proof",
     "landDoc": "Land Document",
     "salarySlipOfParent": "Salary slip of parent",
+    "salarySlip": "Salary slip of parents",
     "bankSlipOfParent": "Bank slip of parent",
+    "pensionBook": "Photocopy of pension book with latest bank slip of parent",
+    "selfDeclaration": "Self declaration of not belonging to creamy layer",
     "unemploymentOrOccupation": "Unemployment or Occupation Certificate",
     "otherDoc1": "Other Document 1",
     "otherDoc2": "Other Document 2",
@@ -203,6 +210,11 @@ class EsebaClient:
         return self._request("POST", f"/api/Revenues/IncomeDetails/{service_id}", step="details", params={"asid": asid}, json=body,
                              headers=self._headers(token))
 
+    def save_caste_details(self, service_id: int, token: str, asid: int, payload: dict) -> dict:
+        body = {"asid": asid, "AppSubmissionId": asid, **payload}
+        return self._request("POST", f"/api/Revenues/CasteDetails/{service_id}", step="details", params={"asid": asid}, json=body,
+                             headers=self._headers(token))
+
     def upload_attachment(self, service_id: int, token: str, asid: int, doc_type: str,
                           doc_name: str, filename: str, content: bytes, mimetype: str | None = None) -> dict:
         files = {"File": (filename, content, mimetype or "application/octet-stream")}
@@ -322,16 +334,44 @@ def build_domicile_payload(es_citizen, form: dict) -> dict:
 
 def build_prc_payload(es_citizen, form: dict) -> dict:
     place = form.get("birth_place") or "Manipur"
+    dist_raw = form.get("districtId") or es_citizen.permanent_district_id or 1
     return {
-        "epicNo": es_citizen.epic_no or form.get("epicNo") or "",
+        "epicNo": form.get("epic") or form.get("epicNo") or es_citizen.epic_no or "",
         "electoralNo": form.get("serial_no") or "",
-        "dateOfBirth": _iso_date(es_citizen.date_of_birth),
+        "dateOfBirth": _iso_date(form.get("dob")) or _iso_date(es_citizen.date_of_birth),
         "purpose": form.get("purpose") or "",
         "placeOfBirth": place,
-        "districtId": (es_citizen.permanent_district_id or 1) if place == "Manipur" else None,
+        "districtId": int(dist_raw) if place == "Manipur" and str(dist_raw).isdigit() else None,
         "otherPlace": form.get("otherPlace") if place == "Other" else None,
         "residingDate": _iso_date(form.get("residingDate")) or _iso_date(es_citizen.date_of_birth) or "2000-01-01",
         "stayingDuration": str(form.get("stayingDuration") or "10"),
+    }
+
+
+def build_obc_payload(es_citizen, form: dict) -> dict:
+    """Matches live production /api/Revenues/CasteDetails/4 payload."""
+    place = form.get("birth_place") or "Manipur"
+    dist_raw = form.get("districtId") or es_citizen.permanent_district_id or 1
+    issued = form.get("certificateIssuance") or "No"
+    is_yes = str(issued).strip().lower() == "yes"
+    return {
+        "dateOfBirth": _iso_date(form.get("dob")) or _iso_date(es_citizen.date_of_birth),
+        "placeOfBirth": place,
+        "districtId": int(dist_raw) if place == "Manipur" and str(dist_raw).isdigit() else None,
+        "otherPlace": form.get("otherPlace") if place == "Other" else None,
+        "purpose": form.get("purpose") or "",
+        "fatherName": form.get("fatherName") or es_citizen.father_name or "",
+        "motherName": form.get("motherName") or es_citizen.mother_name or "",
+        "religion": form.get("religion") or es_citizen.religion or "Hinduism",
+        "caste": "OBC",
+        "subCaste": form.get("subCaste") or "",
+        "serialNo": form.get("serialNo") or "",
+        "certificateIssuance": "Yes" if is_yes else "No",
+        "certificateHolderName": form.get("certificateHolderName") or "" if is_yes else "",
+        "relationWithApplicant": form.get("relationWithApplicant") or "" if is_yes else "",
+        "certificateNo": form.get("certificateNo") or "" if is_yes else "",
+        "issuingAuthority": form.get("obcIssuingAuthority") or form.get("issuingAuthority") or "" if is_yes else "",
+        "dateOfIssue": _iso_date(form.get("dateOfIssue")) if is_yes else None,
     }
 
 
