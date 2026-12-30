@@ -330,7 +330,12 @@ def form_view(app: AssistApplication) -> dict:
                 if live_add.get("religion"):
                     p["religion"] = live_add["religion"]
                 if live_add.get("dateOfBirth"):
-                    p["dob"] = str(live_add["dateOfBirth"])[:10]
+                    raw_dob = str(live_add["dateOfBirth"]).strip()[:10]
+                    parts = raw_dob.split("-")
+                    if len(parts) == 3 and len(parts[0]) == 2 and len(parts[2]) == 4:
+                        p["dob"] = f"{parts[2]}-{parts[1]}-{parts[0]}"
+                    else:
+                        p["dob"] = raw_dob
                 if live_addr.get("presentDistrictId") is not None:
                     p["district_id"] = str(live_addr["presentDistrictId"])
                 if live_addr.get("presentSubdivisionId") is not None:
