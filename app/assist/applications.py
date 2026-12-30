@@ -98,15 +98,59 @@ def _next_number(service_code: str) -> str:
     return f"{prefix}/{today}{n:03d}"
 
 
+def _fetch_active_service_entry(service_code: str, citizen_id: str | None = None) -> dict | None:
+    """Call e-Seba GET /api/Services/active and return the matching service dict, or None."""
+    svc_id = eseba_api.SERVICE_ID_MAP.get(service_code)
+    user, pw = _account_for_citizen(citizen_id)
+    if not (svc_id and user and pw and current_app.config.get("ESEBA_API_ENABLED")):
+        return None
+    client = eseba_api.EsebaClient(timeout=min(current_app.config.get("ESEBA_API_TIMEOUT", 15), 8))
+    login = client.login_password(user, pw)
+    token = (login.get("data") or {}).get("token")
+    if not token:
+        return None
+    res = client.get_active_services(token)
+    grouped = res.get("data") or {}
+    if not isinstance(grouped, dict):
+        return None
+    for items in grouped.values():
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            item_sid = item.get("ServiceId") if "ServiceId" in item else item.get("serviceId")
+            if item_sid == svc_id:
+                return item
+    return None
+
+
 def check_can_apply(es: EsCitizen, service_code: str) -> str | None:
-    """Returns a reason the citizen cannot apply now, or None."""
-    codes = catalog.SAME_SERVICE.get(service_code, [service_code])   # Domicile and PRC count as one
-    open_app = AssistApplication.query.filter(
-        AssistApplication.citizen_id == es.manipur_citizen_id, AssistApplication.service_code.in_(codes),
-        AssistApplication.status.in_(["under_review", "returned"])).first()
-    if open_app:
-        return (f"You already have an application for this service ({open_app.application_no}) that is "
-                f"{STATUS_LABELS[open_app.status].lower()}.")
+    """Follow e-Seba's source-of-truth rules from GET /api/Services/active.
+
+    - Annual limit: max 10 Submitted applications per service per calendar year (IsExceed).
+    - Reapplication: allowed when CanApply is true (even if an earlier application is Submitted).
+    - Fallback when API is disabled/unreachable: enforce the same 10/year local cap without blocking
+      additional submissions while another application is Submitted/under_review.
+    """
+    if current_app.config.get("ESEBA_API_ENABLED"):
+        try:
+            entry = _fetch_active_service_entry(service_code, citizen_id=es.manipur_citizen_id)
+            if entry:
+                is_exceed = entry.get("IsExceed") if "IsExceed" in entry else entry.get("isExceed")
+                can_apply = entry.get("CanApply") if "CanApply" in entry else entry.get("canApply")
+                app_no = entry.get("ApplicationNo") or entry.get("applicationNo") or ""
+                if is_exceed:
+                    return (f"The Revenue Department allows at most {catalog.MAX_PER_YEAR} applications per service "
+                            f"in a calendar year, and this limit has been reached.")
+                if can_apply is False:
+                    ref = f" ({app_no})" if app_no else ""
+                    return (f"You already have an issued certificate for this service{ref} and cannot reapply "
+                            f"yet (11-month reapplication rule).")
+                return None
+        except Exception:
+            current_app.logger.warning("Failed to check /api/Services/active; falling back to local limit",
+                                       exc_info=True)
+
+    codes = catalog.SAME_SERVICE.get(service_code, [service_code])
     year_start = datetime(date.today().year, 1, 1)
     used = AssistApplication.query.filter(
         AssistApplication.citizen_id == es.manipur_citizen_id, AssistApplication.service_code.in_(codes),
