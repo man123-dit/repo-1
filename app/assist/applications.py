@@ -162,19 +162,65 @@ def check_can_apply(es: EsCitizen, service_code: str) -> str | None:
 
 
 def new_draft(es: EsCitizen, wa_id: str, service_code: str) -> AssistApplication:
-    # Re-use an unfinished draft for the same service
+    # Re-use an unfinished local draft for the same service
     draft = AssistApplication.query.filter_by(citizen_id=es.manipur_citizen_id, service_code=service_code,
                                               status="draft").first()
+    active_entry = None
+    if current_app.config.get("ESEBA_API_ENABLED"):
+        try:
+            active_entry = _fetch_active_service_entry(service_code, citizen_id=es.manipur_citizen_id)
+        except Exception:
+            current_app.logger.warning("Failed to fetch active service entry for draft resume", exc_info=True)
+
+    remote_asid = None
+    remote_no = None
+    remote_step = None
+    remote_remarks = None
+    remote_status = None
+    if active_entry:
+        remote_asid = active_entry.get("asid")
+        remote_no = active_entry.get("ApplicationNo") or active_entry.get("applicationNo")
+        remote_step = active_entry.get("ApplicationStep") if "ApplicationStep" in active_entry else active_entry.get("applicationStep")
+        remote_remarks = active_entry.get("Remarks") or active_entry.get("remarks")
+        remote_status = active_entry.get("ApplicationStatus") or active_entry.get("applicationStatus")
+
     if draft:
+        if remote_asid:
+            f = dict(draft.form or {})
+            f["eseba_asid"] = remote_asid
+            if remote_no:
+                f["eseba_application_no"] = remote_no
+            if remote_step is not None:
+                f["eseba_step"] = str(remote_step)
+            if remote_remarks:
+                f["eseba_remarks"] = remote_remarks
+                draft.officer_remark = remote_remarks
+            if remote_status:
+                f["eseba_status"] = remote_status
+            draft.form = f
+            db.session.commit()
         return draft
+
     p = profile(es)
     form = {"purpose": "", "serial_no": "", "income": p["income"] or "", "occupation": p["occupation"],
             "birth_place": "Manipur"}
+    if remote_asid:
+        form["eseba_asid"] = remote_asid
+        if remote_no:
+            form["eseba_application_no"] = remote_no
+        if remote_step is not None:
+            form["eseba_step"] = str(remote_step)
+        if remote_remarks:
+            form["eseba_remarks"] = remote_remarks
+        if remote_status:
+            form["eseba_status"] = remote_status
     app = AssistApplication(application_no=_next_number(service_code), citizen_id=es.manipur_citizen_id,
                             wa_id=wa_id, service_code=service_code, status="draft", form=form,
+                            officer_remark=remote_remarks or None,
                             office=f"SDO {p['subdivision']}" if p["subdivision"] else "SDO")
     db.session.add(app)
-    db.session.add(AssistEvent(application_no=app.application_no, event="draft_created", actor="citizen"))
+    note = f"Resumed e-Seba draft asid={remote_asid} step={remote_step}" if remote_asid else None
+    db.session.add(AssistEvent(application_no=app.application_no, event="draft_created", actor="citizen", note=note))
     db.session.commit()
     return app
 
@@ -318,7 +364,7 @@ def _account_for_citizen(citizen_id: str | None = None) -> tuple[str | None, str
     return accounts[idx]
 
 
-def _live_preload(service_code: str, citizen_id: str | None = None) -> dict | None:
+def _live_preload(service_code: str, citizen_id: str | None = None, asid: int | None = None) -> dict | None:
     """Fetch citizen preload details from staging for the selected account (cached 5 min)."""
     import time
 
@@ -327,7 +373,7 @@ def _live_preload(service_code: str, citizen_id: str | None = None) -> dict | No
     base_url = current_app.config.get("ESEBA_BASE_URL", "")
     if not (svc_id and user and pw and current_app.config.get("ESEBA_API_ENABLED")):
         return None
-    cache_key = (base_url, user, svc_id)
+    cache_key = (base_url, user, svc_id, asid)
     now = time.time()
     if cache_key in _PRELOAD_CACHE and (now - _PRELOAD_CACHE[cache_key]["ts"]) < _PRELOAD_TTL_SECONDS:
         return _PRELOAD_CACHE[cache_key]["data"]
@@ -336,7 +382,7 @@ def _live_preload(service_code: str, citizen_id: str | None = None) -> dict | No
     token = (login.get("data") or {}).get("token")
     if not token:
         return None
-    res = client.preload(svc_id, token)
+    res = client.preload(svc_id, token, asid=asid)
     data = res.get("data") or {}
     if data:
         _PRELOAD_CACHE[cache_key] = {"ts": now, "data": data}
@@ -353,7 +399,7 @@ def form_view(app: AssistApplication) -> dict:
     live_add = {}
     if current_app.config.get("ESEBA_API_ENABLED"):
         try:
-            pl = _live_preload(app.service_code, citizen_id=app.citizen_id)
+            pl = _live_preload(app.service_code, citizen_id=app.citizen_id, asid=(app.form or {}).get("eseba_asid"))
             if pl:
                 live_pd = pl.get("personalDetail") or {}
                 live_addr = pl.get("revenueAddress") or {}

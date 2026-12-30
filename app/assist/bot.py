@@ -261,9 +261,18 @@ def open_form(wa, st, app_no, update=False):
     if update and app.status != "returned":
         return text(wa, f"Application {app_no} is {apps.STATUS_LABELS[app.status].lower()} and cannot be edited now.")
     _set(st, "FORM", application_no=app_no)
-    intro = ("Please update the highlighted items and tap *Resubmit*." if update else
-             "Most details are filled in from your e-Seba profile. Please fill in the highlighted fields, check the "
-             "documents and tap *Submit*.")
+    f = app.form or {}
+    if update:
+        intro = "Please update the highlighted items and tap *Resubmit*."
+    elif f.get("eseba_asid"):
+        step_txt = f" (currently at Step {f['eseba_step']})" if f.get("eseba_step") else ""
+        ref_txt = f" *{f['eseba_application_no']}*" if f.get("eseba_application_no") else ""
+        intro = f"Resuming your unfinished e-Seba application{ref_txt}{step_txt}. Please review, complete remaining fields, and tap *Submit*."
+        if f.get("eseba_remarks"):
+            intro += f"\n\n*Officer's remark:* {f['eseba_remarks']}"
+    else:
+        intro = ("Most details are filled in from your e-Seba profile. Please fill in the highlighted fields, check the "
+                 "documents and tap *Submit*.")
     text(wa, f"*{catalog.ALL_SERVICES[app.service_code]['title']}* – application form\n{intro}")
     post(wa, "form", application_no=app_no, title=catalog.ALL_SERVICES[app.service_code]["title"])
 
@@ -343,11 +352,20 @@ def show_status(wa, es):
                 if norm:
                     label = norm["status"] or label
                     if norm.get("notes"):
-                        extra = f"\n   _{norm['notes']}_"
+                        extra += f"\n   _{norm['notes']}_"
+                    if norm.get("remarks"):
+                        extra += f"\n   Remark: {norm['remarks']}"
             except eseba_api.EsebaApiError:
                 pass
+        if not extra and a.officer_remark:
+            extra = f"\n   Remark: {a.officer_remark}"
         steps = f.get("eseba_progress") or []
-        done_steps = f" ({sum(1 for s in steps if s.get('ok'))}/{len(steps)} steps)" if steps else ""
+        if steps:
+            done_steps = f" ({sum(1 for s in steps if s.get('ok'))}/{len(steps)} steps)"
+        elif f.get("eseba_step"):
+            done_steps = f" (Step {f['eseba_step']})"
+        else:
+            done_steps = ""
         lines.append(f"• *{shown_no}* – {catalog.ALL_SERVICES[a.service_code]['title']}: {label}{done_steps}{extra}")
     items = [{"id": f"UPD:{a.application_no}", "title": f"Update {a.application_no}"}
              for a in rows if a.status == "returned"][:2]
