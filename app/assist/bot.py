@@ -345,12 +345,15 @@ def show_status(wa, es):
         f = a.form or {}
         shown_no = f.get("eseba_application_no") or a.application_no
         label = apps.STATUS_LABELS[a.status]
+        applicant_name = f.get("name") or ""
         extra = ""
         if current_app.config.get("ESEBA_API_ENABLED") and f.get("eseba_application_no"):
             try:
                 norm = eseba_api.normalize_status_response(apps.check_remote_status(a))
                 if norm:
                     label = norm["status"] or label
+                    if norm.get("applicant_name"):
+                        applicant_name = norm["applicant_name"]
                     if norm.get("notes"):
                         extra += f"\n   _{norm['notes']}_"
                     if norm.get("remarks"):
@@ -366,7 +369,8 @@ def show_status(wa, es):
             done_steps = f" (Step {f['eseba_step']})"
         else:
             done_steps = ""
-        lines.append(f"• *{shown_no}* – {catalog.ALL_SERVICES[a.service_code]['title']}: {label}{done_steps}{extra}")
+        for_who = f" ({applicant_name})" if applicant_name else ""
+        lines.append(f"• *{shown_no}* – {catalog.ALL_SERVICES[a.service_code]['title']}{for_who}: {label}{done_steps}{extra}")
     items = [{"id": f"UPD:{a.application_no}", "title": f"Update {a.application_no}"}
              for a in rows if a.status == "returned"][:2]
     return buttons(wa, "*Your applications*\n" + "\n".join(lines), items + [{"id": "APPLY_MORE", "title": "Apply for a service"}])
