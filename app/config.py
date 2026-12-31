@@ -53,6 +53,10 @@ class Config:
     # Shared secret for inbound status notifications from e-Seba (POST /api/webhooks/eseba-status)
     ESEBA_WEBHOOK_SECRET = os.getenv("ESEBA_WEBHOOK_SECRET", "").strip()
 
+    # Stage 2 real-time dual-write into DIT's eseba_dit.whatsapp_service schema
+    WS_DATABASE_URL = os.getenv("WS_DATABASE_URL", "").strip()
+    WS_SYNC_ENABLED = os.getenv("WS_SYNC_ENABLED", "true").lower() == "true"
+
     # Optional staging citizen credentials for automated JWT login (Option A testing)
     # Single account: ESEBA_TEST_USERNAME + ESEBA_TEST_PASSWORD
     # Multiple accounts: ESEBA_TEST_USERS=user1:pass1,user2:pass2 (never commit real passwords)

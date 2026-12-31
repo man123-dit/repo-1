@@ -8,6 +8,7 @@ from ..api.dashboard import login_required
 from ..eseba_models import EsCitizen
 from ..extensions import db
 from ..models import MessageLog
+from ..services import ws_sync
 from . import applications as apps
 from . import bot, catalog
 from .models import AssistApplication, AssistConversation, AssistDocument, AssistEvent, AssistMessage
@@ -93,10 +94,13 @@ def send():
         return jsonify({"ok": False}), 400
     db.session.add(AssistMessage(wa_id=wa, direction="in", kind="text", payload={"text": body}))
     # Shared message log: the admin dashboard lists it under "Recent messages", same as the proactive chat.
-    db.session.add(MessageLog(direction="in", whatsapp_no=wa, provider_msg_id=f"assistin.{uuid.uuid4().hex[:12]}",
+    in_msg_id = f"assistin.{uuid.uuid4().hex[:12]}"
+    db.session.add(MessageLog(direction="in", whatsapp_no=wa, provider_msg_id=in_msg_id,
                               event_type="assist_button" if button_id else "assist_text",
                               payload={"source": "simulator", "text": body, "button_id": button_id, "assist": True}))
     db.session.commit()
+    ws_sync.sync_message(wa, "in", "button" if button_id else "text",
+                         {"text": body, "button_id": button_id}, in_msg_id)
     bot.handle(wa, body, button_id)
     return jsonify({"ok": True})
 

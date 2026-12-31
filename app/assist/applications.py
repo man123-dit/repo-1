@@ -16,6 +16,7 @@ from ..extensions import db
 from ..models import CitizenDocument, EsebaRegistration, ExistingCertificate
 from ..services import certificate as cert_draw
 from ..services import eseba_client as eseba_api
+from ..services import ws_sync
 from . import catalog
 from .models import AssistApplication, AssistDocument, AssistEvent, EsebaApiLog
 
@@ -222,6 +223,7 @@ def new_draft(es: EsCitizen, wa_id: str, service_code: str) -> AssistApplication
     note = f"Resumed e-Seba draft asid={remote_asid} step={remote_step}" if remote_asid else None
     db.session.add(AssistEvent(application_no=app.application_no, event="draft_created", actor="citizen", note=note))
     db.session.commit()
+    ws_sync.sync_draft(app, draft_status="IN_PROGRESS")
     return app
 
 
@@ -614,11 +616,13 @@ def form_view(app: AssistApplication) -> dict:
 
 def save_upload(app: AssistApplication, doc_type: str, storage) -> AssistDocument:
     AssistDocument.query.filter_by(application_no=app.application_no, doc_type=doc_type).delete()
+    raw = storage.read()
     doc = AssistDocument(application_no=app.application_no, doc_type=doc_type,
                          file_name=storage.filename or f"{doc_type}.pdf", mimetype=storage.mimetype,
-                         data=storage.read(), token=secrets.token_urlsafe(16))
+                         data=raw, token=secrets.token_urlsafe(16))
     db.session.add(doc)
     db.session.commit()
+    ws_sync.sync_document(app, doc_type, doc.file_name, doc.mimetype, raw, storage_uri=f"/assist/docs/{doc.token}")
     return doc
 
 
@@ -693,6 +697,21 @@ def submit(app: AssistApplication, values: dict, declared: bool) -> tuple[bool, 
     db.session.add(AssistEvent(application_no=app.application_no, event="resubmitted" if resubmission else "submitted",
                                actor="citizen", note="Submitted on WhatsApp"))
     db.session.commit()
+    ws_sync.sync_draft(app, draft_status="SUBMITTED")
+    ws_sync.sync_consent(
+        app.wa_id,
+        purpose=f"APPLICATION_DECLARATION_{app.service_code}",
+        status="GRANTED",
+        version="v1",
+        remarks=f"Declaration accepted on submission of {(app.form or {}).get('eseba_application_no') or app.application_no}",
+    )
+    ws_sync.sync_application_status(
+        app,
+        event_status="RESUBMITTED" if resubmission else "SUBMITTED",
+        actor_type="CITIZEN",
+        source="WHATSAPP",
+        remarks="Submitted on WhatsApp",
+    )
     return True, "resubmitted" if resubmission else "submitted"
 
 
@@ -719,6 +738,17 @@ def _log_api_call(app_no: str, service_code: str):
             response_payload=safe_resp if isinstance(safe_resp, (dict, list)) else None,
         ))
         db.session.commit()  # Commit immediately to release SQLite write lock before next HTTP call
+        ws_sync.sync_api_log(
+            application_no=app_no,
+            service_code=service_code,
+            step=step,
+            method=method,
+            endpoint=endpoint,
+            http_status=http_status,
+            ok=ok,
+            request_payload=request_payload if isinstance(request_payload, (dict, list)) else None,
+            response_payload=safe_resp if isinstance(safe_resp, (dict, list)) else None,
+        )
     return _writer
 
 
@@ -878,12 +908,19 @@ def officer_return(app: AssistApplication, docs: list[str], fields: list[str], r
     db.session.add(AssistEvent(application_no=app.application_no, event="returned", actor="officer",
                                note=remark + (f" | Documents: {', '.join(docs)}" if docs else "")))
     db.session.commit()
+    ws_sync.sync_application_status(
+        app, event_status="RETURNED", actor_type="DEPARTMENT", source="OFFICER_PORTAL",
+        remarks=remark, flagged_fields={"docs": docs, "fields": fields},
+    )
 
 
 def officer_reject(app: AssistApplication, reason: str):
     app.status, app.officer_remark, app.decided_at = "rejected", reason, datetime.utcnow()
     db.session.add(AssistEvent(application_no=app.application_no, event="rejected", actor="officer", note=reason))
     db.session.commit()
+    ws_sync.sync_application_status(
+        app, event_status="REJECTED", actor_type="DEPARTMENT", source="OFFICER_PORTAL", remarks=reason,
+    )
 
 
 def officer_approve(app: AssistApplication, remark: str = ""):
@@ -931,6 +968,12 @@ def officer_approve(app: AssistApplication, remark: str = ""):
     db.session.add(AssistEvent(application_no=app.application_no, event="approved", actor="officer",
                                note=f"Certificate {cert_no} issued"))
     db.session.commit()
+    ws_sync.sync_application_status(
+        app, event_status="APPROVED", actor_type="DEPARTMENT", source="OFFICER_PORTAL",
+        remarks=remark or f"Certificate {cert_no} issued",
+        certificate_no=cert_no,
+        certificate_uri=f"/assist/files/cert/{app.cert_token}.pdf",
+    )
     return cert_no
 
 

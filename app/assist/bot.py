@@ -14,7 +14,7 @@ from flask import current_app
 
 from ..extensions import db
 from ..models import MessageLog
-from ..services import otp as otp_svc
+from ..services import otp as otp_svc, ws_sync
 from . import applications as apps
 from . import catalog
 from .models import AssistApplication, AssistConversation, AssistMessage
@@ -29,9 +29,11 @@ def post(wa, kind, **payload):
     db.session.add(AssistMessage(wa_id=wa, direction="out", kind=kind, payload=payload))
     # Also record it in the shared message log, so it shows under "Recent messages" on the admin dashboard.
     shown = payload.get("text") or payload.get("title") or payload.get("filename") or ""
-    db.session.add(MessageLog(direction="out", whatsapp_no=wa, provider_msg_id=f"assist.{uuid.uuid4().hex[:12]}",
+    msg_id = f"assist.{uuid.uuid4().hex[:12]}"
+    db.session.add(MessageLog(direction="out", whatsapp_no=wa, provider_msg_id=msg_id,
                               event_type=f"assist_{kind}", payload={"request": {"text": shown}, "assist": True}))
     db.session.commit()
+    ws_sync.sync_message(wa, "out", kind, payload, msg_id)
 
 
 def text(wa, body):
@@ -55,6 +57,7 @@ def _set(st, state, **ctx):
     st.state = state
     st.context = {**(st.context or {}), **ctx}
     db.session.commit()
+    ws_sync.sync_session(st.wa_id, st.state, st.context)
 
 
 def _otp_key(es):

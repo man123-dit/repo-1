@@ -510,15 +510,135 @@ def sync(target_url: str, dry_run: bool = False) -> None:
                 },
             )
 
+        # 2b. Seed config_service_document from catalog.py
+        from app.assist import catalog
+
+        for code in ("PRC", "DOM", "INC", "OBC"):
+            svc_uuid = service_ids.get(code)
+            if not svc_uuid:
+                continue
+            for doc_type in catalog.REQUIRED_DOCS.get(code, []):
+                conn.execute(
+                    text(
+                        """
+                        INSERT INTO whatsapp_service.config_service_document
+                            (service_id, document_type, document_name, is_mandatory, created_by, updated_by)
+                        VALUES (:sid, :dtype, :dname, true, 'SYNC_SCRIPT', 'SYNC_SCRIPT')
+                        ON CONFLICT (service_id, document_type) DO UPDATE
+                            SET document_name = EXCLUDED.document_name,
+                                is_mandatory = true,
+                                updated_by = 'SYNC_SCRIPT'
+                        """
+                    ),
+                    {"sid": svc_uuid, "dtype": doc_type, "dname": catalog.DOC_LABELS.get(doc_type, doc_type)},
+                )
+            for doc_type in catalog.OPTIONAL_DOCS.get(code, []):
+                conn.execute(
+                    text(
+                        """
+                        INSERT INTO whatsapp_service.config_service_document
+                            (service_id, document_type, document_name, is_mandatory, created_by, updated_by)
+                        VALUES (:sid, :dtype, :dname, false, 'SYNC_SCRIPT', 'SYNC_SCRIPT')
+                        ON CONFLICT (service_id, document_type) DO UPDATE
+                            SET document_name = EXCLUDED.document_name,
+                                is_mandatory = false,
+                                updated_by = 'SYNC_SCRIPT'
+                        """
+                    ),
+                    {"sid": svc_uuid, "dtype": doc_type, "dname": catalog.DOC_LABELS.get(doc_type, doc_type)},
+                )
+
+        # 8b. Backfill app_draft, core_consent & consent_history from AssistApplication
+        for a in apps:
+            cid = ensure_citizen(a.wa_id or a.citizen_id or "unknown")
+            svc_uuid = service_ids.get(a.service_code)
+            if not svc_uuid:
+                continue
+            safe_form = dict(a.form or {})
+            safe_form["_application_no"] = a.application_no
+            dstatus = "IN_PROGRESS" if (a.status or "").lower() == "draft" else "SUBMITTED"
+            exists_draft = conn.execute(
+                text(
+                    """
+                    SELECT 1 FROM whatsapp_service.app_draft
+                    WHERE citizen_id = :cid AND service_id = :sid
+                      AND form_data->>'_application_no' = :app_no
+                    LIMIT 1
+                    """
+                ),
+                {"cid": cid, "sid": svc_uuid, "app_no": a.application_no},
+            ).fetchone()
+            if not exists_draft:
+                conn.execute(
+                    text(
+                        """
+                        INSERT INTO whatsapp_service.app_draft
+                            (citizen_id, service_id, form_data, draft_status, last_saved_at, created_by, updated_by)
+                        VALUES (:cid, :sid, CAST(:form AS jsonb), :dstatus, :at, 'SYNC_SCRIPT', 'SYNC_SCRIPT')
+                        """
+                    ),
+                    {
+                        "cid": cid,
+                        "sid": svc_uuid,
+                        "form": _safe_json(safe_form),
+                        "dstatus": dstatus,
+                        "at": a.submitted_at or a.created_at,
+                    },
+                )
+
+            if a.submitted_at:
+                purpose = f"APPLICATION_DECLARATION_{a.service_code}"
+                ref_app = (a.form or {}).get("eseba_application_no") or a.application_no
+                remark = f"Declaration accepted on submission of {ref_app}"
+                exists_consent = conn.execute(
+                    text(
+                        """
+                        SELECT 1 FROM whatsapp_service.consent_history
+                        WHERE citizen_id = :cid AND remarks = :remark
+                        LIMIT 1
+                        """
+                    ),
+                    {"cid": cid, "remark": remark},
+                ).fetchone()
+                if not exists_consent:
+                    crow = conn.execute(
+                        text(
+                            """
+                            INSERT INTO whatsapp_service.core_consent
+                                (citizen_id, purpose, consent_status, consent_version, consented_at,
+                                 source, created_by, updated_by)
+                            VALUES (:cid, :purpose, 'GRANTED', 'v1', :at, 'WHATSAPP', 'SYNC_SCRIPT', 'SYNC_SCRIPT')
+                            RETURNING id
+                            """
+                        ),
+                        {"cid": cid, "purpose": purpose, "at": a.submitted_at},
+                    ).fetchone()
+                    conn.execute(
+                        text(
+                            """
+                            INSERT INTO whatsapp_service.consent_history
+                                (consent_id, citizen_id, action, purpose, consent_version, action_at,
+                                 action_by, source, remarks, created_by, updated_by)
+                            VALUES (:consent_id, :cid, 'GRANTED', :purpose, 'v1', :at,
+                                    'CITIZEN', 'WHATSAPP', :remark, 'SYNC_SCRIPT', 'SYNC_SCRIPT')
+                            """
+                        ),
+                        {"consent_id": str(crow[0]), "cid": cid, "purpose": purpose, "at": a.submitted_at, "remark": remark},
+                    )
+
         # Print resulting row counts
         print("\n=== eseba_dit.whatsapp_service row counts ===")
         tables = [
             "config_department",
             "config_service",
+            "config_service_document",
             "core_citizen",
+            "core_consent",
+            "consent_history",
             "msg_session",
             "msg_inbound",
             "msg_outbound",
+            "app_draft",
             "app_application",
             "app_document",
             "app_status_history",
@@ -543,3 +663,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+

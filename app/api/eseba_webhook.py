@@ -12,6 +12,7 @@ from flask import Blueprint, current_app, jsonify, request
 from ..assist import bot, catalog
 from ..assist.models import AssistApplication, AssistEvent, EsebaApiLog
 from ..extensions import db
+from ..services import ws_sync
 
 bp = Blueprint("eseba_webhook", __name__)
 
@@ -99,6 +100,26 @@ def eseba_status_webhook():
         response_payload={"status": True, "msg": "Notification received", "applicationNo": application_no},
     ))
     db.session.commit()
+    ws_sync.sync_application_status(
+        app,
+        event_status=new_status,
+        actor_type="DEPARTMENT",
+        source="ESEBA_WEBHOOK",
+        remarks=remarks or None,
+        certificate_uri=cert_url or None,
+    )
+    ws_sync.sync_api_log(
+        application_no=application_no,
+        service_code=app.service_code,
+        step="webhook",
+        method="POST",
+        endpoint="/api/webhooks/eseba-status",
+        http_status=200,
+        ok=True,
+        request_payload=body,
+        response_payload={"status": True, "msg": "Notification received", "applicationNo": application_no},
+        wa_id=app.wa_id,
+    )
 
     # Push live notification straight into the citizen's WhatsApp chat
     svc_title = catalog.ALL_SERVICES.get(app.service_code, {}).get("title", app.service_code)
@@ -115,3 +136,4 @@ def eseba_status_webhook():
         current_app.logger.warning("Failed to push webhook notification to chat", exc_info=True)
 
     return jsonify({"status": True, "msg": "Notification received", "applicationNo": application_no}), 200
+
