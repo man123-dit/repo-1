@@ -174,27 +174,49 @@ def sync(target_url: str, dry_run: bool = False) -> None:
             ).fetchone()
             service_ids[code] = str(row[0])
 
-        # Helper to upsert citizen by wa_id hash
-        def ensure_citizen(wa_id: str) -> str:
+        # Helper to upsert citizen by wa_id hash (also recording real eseba_citizen_id when known)
+        def ensure_citizen(wa_id: str, eseba_citizen_id=None) -> str:
             h = _wa_hash(wa_id)
-            if h in citizen_ids:
+            ecid = None
+            try:
+                if eseba_citizen_id is not None and str(eseba_citizen_id).strip() != "":
+                    ecid = int(str(eseba_citizen_id).strip())
+            except (TypeError, ValueError):
+                ecid = None
+            if ecid is not None:
+                taken = conn.execute(
+                    text("SELECT wa_id_hash FROM whatsapp_service.core_citizen WHERE eseba_citizen_id = :ecid"),
+                    {"ecid": ecid},
+                ).fetchone()
+                if taken and taken[0] != h:
+                    ecid = None
+            if h in citizen_ids and ecid is None:
                 return citizen_ids[h]
             row = conn.execute(
                 text(
                     """
                     INSERT INTO whatsapp_service.core_citizen
-                        (wa_id_hash, mobile_masked, preferred_language, created_by, updated_by)
-                    VALUES (:h, :masked, 'en', 'SYNC_SCRIPT', 'SYNC_SCRIPT')
+                        (wa_id_hash, eseba_citizen_id, mobile_masked, preferred_language, created_by, updated_by)
+                    VALUES (:h, :ecid, :masked, 'en', 'SYNC_SCRIPT', 'SYNC_SCRIPT')
                     ON CONFLICT (wa_id_hash) DO UPDATE
-                        SET mobile_masked = EXCLUDED.mobile_masked,
+                        SET eseba_citizen_id = COALESCE(:ecid, core_citizen.eseba_citizen_id),
+                            mobile_masked = EXCLUDED.mobile_masked,
                             updated_by = 'SYNC_SCRIPT'
                     RETURNING id
                     """
                 ),
-                {"h": h, "masked": _mask_mobile(wa_id)},
+                {"h": h, "ecid": ecid, "masked": _mask_mobile(wa_id)},
             ).fetchone()
             citizen_ids[h] = str(row[0])
             return citizen_ids[h]
+
+        # Build map of real manipurCitizenId values received in webhook API logs
+        citizen_id_by_app: dict[str, str] = {}
+        for lg in api_logs:
+            if lg.step == "webhook" and isinstance(lg.request_payload, dict):
+                mcid = lg.request_payload.get("manipurCitizenId")
+                if mcid and lg.application_no:
+                    citizen_id_by_app[lg.application_no] = str(mcid).strip()
 
         # 3. Sync conversations -> msg_session
         for c in convs:
@@ -222,7 +244,10 @@ def sync(target_url: str, dry_run: bool = False) -> None:
 
         # 4. Sync applications -> app_application (+ app_certificate / app_return)
         for a in apps:
-            cid = ensure_citizen(a.wa_id or a.citizen_id or "unknown")
+            cid = ensure_citizen(
+                a.wa_id or a.citizen_id or "unknown",
+                (a.form or {}).get("eseba_citizen_id") or citizen_id_by_app.get(a.application_no),
+            )
             svc_uuid = service_ids.get(a.service_code)
             if not svc_uuid:
                 continue
@@ -578,7 +603,10 @@ def sync(target_url: str, dry_run: bool = False) -> None:
 
         # 8b. Backfill app_draft, core_consent & consent_history from AssistApplication
         for a in apps:
-            cid = ensure_citizen(a.wa_id or a.citizen_id or "unknown")
+            cid = ensure_citizen(
+                a.wa_id or a.citizen_id or "unknown",
+                (a.form or {}).get("eseba_citizen_id") or citizen_id_by_app.get(a.application_no),
+            )
             svc_uuid = service_ids.get(a.service_code)
             if not svc_uuid:
                 continue

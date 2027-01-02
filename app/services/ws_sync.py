@@ -192,21 +192,37 @@ def _ensure_config(conn) -> tuple[dict[int, str], dict[str, str]]:
     return dept_ids, service_ids
 
 
-def _ensure_citizen(conn, wa_id: str) -> str:
+def _parse_int(val) -> int | None:
+    try:
+        return int(str(val).strip()) if val is not None and str(val).strip() != "" else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _ensure_citizen(conn, wa_id: str, eseba_citizen_id=None) -> str:
     h = _wa_hash(wa_id)
+    ecid = _parse_int(eseba_citizen_id)
+    if ecid is not None:
+        taken = conn.execute(
+            text("SELECT wa_id_hash FROM whatsapp_service.core_citizen WHERE eseba_citizen_id = :ecid"),
+            {"ecid": ecid},
+        ).fetchone()
+        if taken and taken[0] != h:
+            ecid = None
     row = conn.execute(
         text(
             """
             INSERT INTO whatsapp_service.core_citizen
-                (wa_id_hash, mobile_masked, preferred_language, created_by, updated_by)
-            VALUES (:h, :masked, 'en', 'REALTIME_SYNC', 'REALTIME_SYNC')
+                (wa_id_hash, eseba_citizen_id, mobile_masked, preferred_language, created_by, updated_by)
+            VALUES (:h, :ecid, :masked, 'en', 'REALTIME_SYNC', 'REALTIME_SYNC')
             ON CONFLICT (wa_id_hash) DO UPDATE
-                SET mobile_masked = EXCLUDED.mobile_masked,
+                SET eseba_citizen_id = COALESCE(:ecid, core_citizen.eseba_citizen_id),
+                    mobile_masked = EXCLUDED.mobile_masked,
                     updated_by = 'REALTIME_SYNC'
             RETURNING id
             """
         ),
-        {"h": h, "masked": _mask_mobile(wa_id)},
+        {"h": h, "ecid": ecid, "masked": _mask_mobile(wa_id)},
     ).fetchone()
     return str(row[0])
 
@@ -239,8 +255,8 @@ def _upsert_application(conn, service_ids: dict[str, str], app) -> str | None:
     svc_uuid = service_ids.get(app.service_code)
     if not svc_uuid:
         return None
-    cid = _ensure_citizen(conn, app.wa_id or app.citizen_id or "unknown")
     form = app.form or {}
+    cid = _ensure_citizen(conn, app.wa_id or app.citizen_id or "unknown", form.get("eseba_citizen_id"))
     # Strictly use the real API-returned ApplicationNo (NULL until final submit returns it).
     remote_no = (form.get("eseba_application_no") or "").strip() or None
     status = _status_upper(app.status)

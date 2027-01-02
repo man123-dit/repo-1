@@ -82,6 +82,8 @@ def eseba_status_webhook():
         form["eseba_certificate_url"] = cert_url
     if body.get("mobileNo"):
         form["eseba_mobile_no"] = str(body["mobileNo"])
+    if body.get("manipurCitizenId"):
+        form["eseba_citizen_id"] = str(body["manipurCitizenId"]).strip()
     if decoded_pdf:
         app.cert_pdf = decoded_pdf
         app.cert_token = app.cert_token or secrets.token_urlsafe(16)
