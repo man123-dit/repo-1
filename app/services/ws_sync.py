@@ -135,7 +135,7 @@ def _ensure_config(conn) -> tuple[dict[int, str], dict[str, str]]:
                 INSERT INTO whatsapp_service.config_service
                     (department_id, eseba_service_id, service_code, service_name, created_by, updated_by)
                 VALUES (:dept_uuid, :sid, :code, :name, 'REALTIME_SYNC', 'REALTIME_SYNC')
-                ON CONFLICT (eseba_service_id) DO UPDATE
+                ON CONFLICT (eseba_service_id, department_id) DO UPDATE
                     SET service_code = EXCLUDED.service_code,
                         service_name = EXCLUDED.service_name,
                         updated_by = 'REALTIME_SYNC'
@@ -225,13 +225,24 @@ def _safe_run(label: str, fn):
             pass
 
 
+def _phase_status(form: dict) -> str | None:
+    if form.get("eseba_step"):
+        return f"STEP_{form['eseba_step']}"[:50]
+    progress = form.get("eseba_progress") or []
+    if progress:
+        done = sum(1 for p in progress if p.get("ok"))
+        return f"{done}/{len(progress)}_STEPS"[:50]
+    return None
+
+
 def _upsert_application(conn, service_ids: dict[str, str], app) -> str | None:
     svc_uuid = service_ids.get(app.service_code)
     if not svc_uuid:
         return None
     cid = _ensure_citizen(conn, app.wa_id or app.citizen_id or "unknown")
     form = app.form or {}
-    remote_no = form.get("eseba_application_no") or app.application_no
+    # Strictly use the real API-returned ApplicationNo (NULL until final submit returns it).
+    remote_no = (form.get("eseba_application_no") or "").strip() or None
     status = _status_upper(app.status)
     asid = app.es_app_submission_id or form.get("eseba_asid")
     try:
@@ -239,17 +250,38 @@ def _upsert_application(conn, service_ids: dict[str, str], app) -> str | None:
     except (TypeError, ValueError):
         asid = None
 
-    existing = conn.execute(
-        text("SELECT id FROM whatsapp_service.app_application WHERE application_no = :app_no"),
-        {"app_no": remote_no},
-    ).fetchone()
+    # Do not fabricate app_application rows with no real API identifier (local drafts stay in app_draft).
+    if remote_no is None and asid is None:
+        return None
+
+    submitted_from = 1  # Originated from our WhatsApp flow (0 = portal/web default)
+    submission_source = "WHATSAPP"
+    phase_status = _phase_status(form)
+
+    existing = None
+    if remote_no is not None:
+        existing = conn.execute(
+            text("SELECT id FROM whatsapp_service.app_application WHERE application_no = :app_no"),
+            {"app_no": remote_no},
+        ).fetchone()
+    if not existing and asid is not None:
+        existing = conn.execute(
+            text("SELECT id FROM whatsapp_service.app_application WHERE eseba_app_submission_id = :asid"),
+            {"asid": asid},
+        ).fetchone()
+
     if existing:
         app_uuid = str(existing[0])
         conn.execute(
             text(
                 """
                 UPDATE whatsapp_service.app_application
-                SET current_status = :status,
+                SET application_no = COALESCE(:app_no, application_no),
+                    eseba_app_submission_id = COALESCE(:asid, eseba_app_submission_id),
+                    current_status = :status,
+                    submitted_from = :submitted_from,
+                    submission_source = COALESCE(submission_source, :submission_source),
+                    phase_status = COALESCE(:phase_status, phase_status),
                     submitted_at = COALESCE(:submitted_at, submitted_at),
                     last_status_at = :last_at,
                     updated_by = 'REALTIME_SYNC'
@@ -258,27 +290,27 @@ def _upsert_application(conn, service_ids: dict[str, str], app) -> str | None:
             ),
             {
                 "id": app_uuid,
+                "app_no": remote_no,
+                "asid": asid,
                 "status": status,
+                "submitted_from": submitted_from,
+                "submission_source": submission_source,
+                "phase_status": phase_status,
                 "submitted_at": app.submitted_at,
                 "last_at": app.decided_at or app.submitted_at or _now(),
             },
         )
     else:
-        if asid is not None:
-            taken = conn.execute(
-                text("SELECT 1 FROM whatsapp_service.app_application WHERE eseba_app_submission_id = :asid"),
-                {"asid": asid},
-            ).fetchone()
-            if taken:
-                asid = None
         row = conn.execute(
             text(
                 """
                 INSERT INTO whatsapp_service.app_application
                     (citizen_id, service_id, eseba_app_submission_id, application_no,
-                     current_status, submitted_at, last_status_at, created_by, updated_by)
+                     current_status, submitted_from, submission_source, phase_status,
+                     submitted_at, last_status_at, created_by, updated_by)
                 VALUES
-                    (:cid, :sid, :asid, :app_no, :status, :submitted_at, :last_at, 'REALTIME_SYNC', 'REALTIME_SYNC')
+                    (:cid, :sid, :asid, :app_no, :status, :submitted_from, :submission_source, :phase_status,
+                     :submitted_at, :last_at, 'REALTIME_SYNC', 'REALTIME_SYNC')
                 RETURNING id
                 """
             ),
@@ -288,6 +320,9 @@ def _upsert_application(conn, service_ids: dict[str, str], app) -> str | None:
                 "asid": asid,
                 "app_no": remote_no,
                 "status": status,
+                "submitted_from": submitted_from,
+                "submission_source": submission_source,
+                "phase_status": phase_status,
                 "submitted_at": app.submitted_at,
                 "last_at": app.decided_at or app.submitted_at or _now(),
             },
@@ -500,17 +535,19 @@ def sync_application_status(app, event_status: str, actor_type: str = "SYSTEM", 
         if actor not in ("CITIZEN", "ADMIN", "DEPARTMENT", "SYSTEM", "API"):
             actor = "SYSTEM"
         now = _now()
+        remote_no = ((app.form or {}).get("eseba_application_no") or "").strip() or None
         conn.execute(
             text(
                 """
                 INSERT INTO whatsapp_service.app_status_history
-                    (application_id, status, changed_at, changed_by, actor_type, source, remarks,
+                    (application_id, application_no, status, changed_at, changed_by, actor_type, source, remarks,
                      created_by, updated_by)
-                VALUES (:app_id, :status, :now, :by, :actor, :source, :remarks, 'REALTIME_SYNC', 'REALTIME_SYNC')
+                VALUES (:app_id, :app_no, :status, :now, :by, :actor, :source, :remarks, 'REALTIME_SYNC', 'REALTIME_SYNC')
                 """
             ),
             {
                 "app_id": app_uuid,
+                "app_no": remote_no,
                 "status": (event_status or "UPDATED")[:50].upper(),
                 "now": now,
                 "by": actor,
@@ -598,3 +635,4 @@ def sync_api_log(application_no: str | None, service_code: str | None, step: str
         )
 
     _safe_run("api_integration_log", _do)
+

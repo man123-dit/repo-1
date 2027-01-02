@@ -158,7 +158,7 @@ def sync(target_url: str, dry_run: bool = False) -> None:
                     INSERT INTO whatsapp_service.config_service
                         (department_id, eseba_service_id, service_code, service_name, created_by, updated_by)
                     VALUES (:dept_uuid, :sid, :code, :name, 'SYNC_SCRIPT', 'SYNC_SCRIPT')
-                    ON CONFLICT (eseba_service_id) DO UPDATE
+                    ON CONFLICT (eseba_service_id, department_id) DO UPDATE
                         SET service_code = EXCLUDED.service_code,
                             service_name = EXCLUDED.service_name,
                             updated_by = 'SYNC_SCRIPT'
@@ -227,27 +227,53 @@ def sync(target_url: str, dry_run: bool = False) -> None:
             if not svc_uuid:
                 continue
             status = _status_upper(a.status)
-            remote_app_no = (a.form or {}).get("eseba_application_no") or a.application_no
-            eseba_asid = a.es_app_submission_id or (a.form or {}).get("eseba_asid")
+            form = a.form or {}
+            # Strictly use the real API-returned ApplicationNo (NULL until final submit returns it).
+            remote_app_no = (form.get("eseba_application_no") or "").strip() or None
+            eseba_asid = a.es_app_submission_id or form.get("eseba_asid")
             try:
                 eseba_asid = int(eseba_asid) if eseba_asid is not None else None
             except (TypeError, ValueError):
                 eseba_asid = None
 
-            # Use application_no as idempotency key; avoid unique collision on eseba_app_submission_id
-            existing = conn.execute(
-                text(
-                    "SELECT id FROM whatsapp_service.app_application WHERE application_no = :app_no"
-                ),
-                {"app_no": remote_app_no},
-            ).fetchone()
+            if remote_app_no is None and eseba_asid is None:
+                continue
+
+            phase_status = None
+            if form.get("eseba_step"):
+                phase_status = f"STEP_{form['eseba_step']}"[:50]
+            elif form.get("eseba_progress"):
+                prog = form["eseba_progress"]
+                phase_status = f"{sum(1 for p in prog if p.get('ok'))}/{len(prog)}_STEPS"[:50]
+
+            existing = None
+            if remote_app_no is not None:
+                existing = conn.execute(
+                    text(
+                        "SELECT id FROM whatsapp_service.app_application WHERE application_no = :app_no"
+                    ),
+                    {"app_no": remote_app_no},
+                ).fetchone()
+            if not existing and eseba_asid is not None:
+                existing = conn.execute(
+                    text(
+                        "SELECT id FROM whatsapp_service.app_application WHERE eseba_app_submission_id = :asid"
+                    ),
+                    {"asid": eseba_asid},
+                ).fetchone()
+
             if existing:
                 app_uuid = str(existing[0])
                 conn.execute(
                     text(
                         """
                         UPDATE whatsapp_service.app_application
-                        SET current_status = :status,
+                        SET application_no = COALESCE(:app_no, application_no),
+                            eseba_app_submission_id = COALESCE(:asid, eseba_app_submission_id),
+                            current_status = :status,
+                            submitted_from = 1,
+                            submission_source = COALESCE(submission_source, 'WHATSAPP'),
+                            phase_status = COALESCE(:phase_status, phase_status),
                             submitted_at = COALESCE(:submitted_at, submitted_at),
                             last_status_at = :last_at,
                             updated_by = 'SYNC_SCRIPT'
@@ -256,29 +282,25 @@ def sync(target_url: str, dry_run: bool = False) -> None:
                     ),
                     {
                         "id": app_uuid,
+                        "app_no": remote_app_no,
+                        "asid": eseba_asid,
                         "status": status,
+                        "phase_status": phase_status,
                         "submitted_at": a.submitted_at,
                         "last_at": a.decided_at or a.submitted_at or a.created_at,
                     },
                 )
             else:
-                if eseba_asid is not None:
-                    taken = conn.execute(
-                        text(
-                            "SELECT 1 FROM whatsapp_service.app_application WHERE eseba_app_submission_id = :asid"
-                        ),
-                        {"asid": eseba_asid},
-                    ).fetchone()
-                    if taken:
-                        eseba_asid = None
                 row = conn.execute(
                     text(
                         """
                         INSERT INTO whatsapp_service.app_application
                             (citizen_id, service_id, eseba_app_submission_id, application_no,
-                             current_status, submitted_at, last_status_at, created_by, updated_by)
+                             current_status, submitted_from, submission_source, phase_status,
+                             submitted_at, last_status_at, created_by, updated_by)
                         VALUES
-                            (:cid, :sid, :asid, :app_no, :status, :submitted_at, :last_at, 'SYNC_SCRIPT', 'SYNC_SCRIPT')
+                            (:cid, :sid, :asid, :app_no, :status, 1, 'WHATSAPP', :phase_status,
+                             :submitted_at, :last_at, 'SYNC_SCRIPT', 'SYNC_SCRIPT')
                         RETURNING id
                         """
                     ),
@@ -288,6 +310,7 @@ def sync(target_url: str, dry_run: bool = False) -> None:
                         "asid": eseba_asid,
                         "app_no": remote_app_no,
                         "status": status,
+                        "phase_status": phase_status,
                         "submitted_at": a.submitted_at,
                         "last_at": a.decided_at or a.submitted_at or a.created_at,
                     },
@@ -399,17 +422,22 @@ def sync(target_url: str, dry_run: bool = False) -> None:
             actor = (ev.actor or "SYSTEM").upper()
             if actor not in ("CITIZEN", "ADMIN", "DEPARTMENT", "SYSTEM", "API"):
                 actor = "SYSTEM"
+            remote_no = None
+            src_app = next((x for x in apps if x.application_no == ev.application_no), None)
+            if src_app:
+                remote_no = ((src_app.form or {}).get("eseba_application_no") or "").strip() or None
             conn.execute(
                 text(
                     """
                     INSERT INTO whatsapp_service.app_status_history
-                        (application_id, status, changed_at, changed_by, actor_type, source, remarks,
+                        (application_id, application_no, status, changed_at, changed_by, actor_type, source, remarks,
                          created_by, updated_by)
-                    VALUES (:app_id, :status, :at, :by, :actor, 'POC_SYNC', :remark, 'SYNC_SCRIPT', 'SYNC_SCRIPT')
+                    VALUES (:app_id, :app_no, :status, :at, :by, :actor, 'POC_SYNC', :remark, 'SYNC_SCRIPT', 'SYNC_SCRIPT')
                     """
                 ),
                 {
                     "app_id": app_uuid,
+                    "app_no": remote_no,
                     "status": (ev.event or "EVENT")[:50].upper(),
                     "at": ev.at,
                     "by": (ev.actor or "SYSTEM")[:100],
