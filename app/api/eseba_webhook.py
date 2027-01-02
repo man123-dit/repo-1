@@ -5,7 +5,9 @@ Headers:
   Content-Type: application/json
   X-Eseba-Api-Key: <ESEBA_WEBHOOK_SECRET>
 """
+import base64
 import hmac
+import secrets
 
 from flask import Blueprint, current_app, jsonify, request
 
@@ -59,6 +61,16 @@ def eseba_status_webhook():
     remarks = body.get("remarks")
     office_name = body.get("officeName") or app.office
     cert_url = body.get("certificateUrl")
+    cert_b64 = body.get("certificateBase64")
+    cert_filename = (body.get("certificateFileName") or f"{application_no.replace('/', '_')}.pdf").strip()
+    decoded_pdf = None
+    if cert_b64 and isinstance(cert_b64, str):
+        try:
+            raw_b64 = cert_b64.split(",", 1)[1] if "," in cert_b64[:80] else cert_b64
+            decoded_pdf = base64.b64decode(raw_b64.strip())
+        except Exception:
+            current_app.logger.warning("Invalid certificateBase64 for %s", application_no, exc_info=True)
+            decoded_pdf = None
 
     form = dict(app.form or {})
     form["eseba_status"] = new_status
@@ -68,6 +80,13 @@ def eseba_status_webhook():
         form["eseba_remarks"] = remarks
     if cert_url:
         form["eseba_certificate_url"] = cert_url
+    if body.get("mobileNo"):
+        form["eseba_mobile_no"] = str(body["mobileNo"])
+    if decoded_pdf:
+        app.cert_pdf = decoded_pdf
+        app.cert_token = app.cert_token or secrets.token_urlsafe(16)
+        app.certificate_no = app.certificate_no or cert_filename.rsplit(".", 1)[0] or application_no
+        form["eseba_certificate_filename"] = cert_filename
     app.form = form
 
     low = new_status.lower()
@@ -88,6 +107,10 @@ def eseba_status_webhook():
         actor="eseba",
         note=f"{new_status}" + (f" | {remarks}" if remarks else ""),
     ))
+    safe_log_payload = dict(body)
+    if cert_b64 and isinstance(cert_b64, str):
+        safe_log_payload["certificateBase64"] = f"<BASE64 len={len(cert_b64)}>"
+        safe_log_payload["certificateDecodedBytes"] = len(decoded_pdf) if decoded_pdf else 0
     db.session.add(EsebaApiLog(
         application_no=app.application_no,
         service_code=app.service_code,
@@ -96,7 +119,7 @@ def eseba_status_webhook():
         endpoint="/api/webhooks/eseba-status",
         http_status=200,
         ok=True,
-        request_payload=body,
+        request_payload=safe_log_payload,
         response_payload={"status": True, "msg": "Notification received", "applicationNo": application_no},
     ))
     db.session.commit()
@@ -116,7 +139,7 @@ def eseba_status_webhook():
         endpoint="/api/webhooks/eseba-status",
         http_status=200,
         ok=True,
-        request_payload=body,
+        request_payload=safe_log_payload,
         response_payload={"status": True, "msg": "Notification received", "applicationNo": application_no},
         wa_id=app.wa_id,
     )
@@ -128,10 +151,19 @@ def eseba_status_webhook():
         msg += f"\nOffice: {office_name}"
     if remarks:
         msg += f"\nRemarks: {remarks}"
-    if cert_url:
+    if cert_url and not decoded_pdf:
         msg += f"\nCertificate: {cert_url}"
     try:
-        bot.text(app.wa_id, msg)
+        if decoded_pdf and app.cert_token:
+            bot.post(
+                app.wa_id,
+                "document",
+                link=f"/assist/files/cert/{app.cert_token}.pdf",
+                filename=cert_filename,
+                text=msg,
+            )
+        else:
+            bot.text(app.wa_id, msg)
     except Exception:
         current_app.logger.warning("Failed to push webhook notification to chat", exc_info=True)
 

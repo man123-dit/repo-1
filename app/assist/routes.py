@@ -166,7 +166,7 @@ def ack_file(token):
 @bp.get("/assist/files/cert/<token>.pdf")
 def cert_file(token):
     app = AssistApplication.query.filter_by(cert_token=token).first_or_404()
-    return _pdf(app.cert_pdf, f"{app.certificate_no.replace('/', '_')}.pdf")
+    return _pdf(app.cert_pdf, f"{(app.certificate_no or app.application_no).replace('/', '_')}.pdf")
 
 
 @bp.get("/assist/docs/<token>")
